@@ -371,13 +371,14 @@ class watcherbase():
         """The lowest available price ("From") as it was X days ago.
 
         Uses the same availability test as calculate_historical_average, but
-        returns the minimum reconstructed price instead of the average.
+        returns the minimum reconstructed price instead of the average. Graded
+        listings count, like they do for the current "From".
         """
         cutoff = time.time() - (days_ago * 24 * 60 * 60)
 
         historical_prices = []
         for listing in page.listings:
-            if watcherbase._excluded_from_raw(listing):
+            if watcherbase._excluded_from_supply(listing):
                 continue
             try:
                 first_date = float(listing.first_date) if listing.first_date else 0
@@ -1030,7 +1031,11 @@ class watcherbase():
         current_prices = [l.price for l in page.listings
                           if not l.ended and not watcherbase._excluded_from_raw(l)]
         current_avg = Page.calculate_price_average_robust(current_prices) if current_prices else 0
-        current_min = min(current_prices) if current_prices else 0
+        # "From" is the cheapest copy on offer, so slabs count: it answers "what
+        # does the cheapest listing cost", not "what is a raw one worth".
+        offered_prices = [l.price for l in page.listings
+                          if not l.ended and not watcherbase._excluded_from_supply(l)]
+        current_min = min(offered_prices) if offered_prices else 0
 
         # Sum quantities of current available listings. This is stock, so graded
         # copies count (see _excluded_from_supply); the price figures above stay

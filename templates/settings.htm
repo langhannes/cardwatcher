@@ -418,6 +418,18 @@
 
 	<div class="setting-row">
 		<div class="setting-info">
+			<div class="setting-label">Restart CardWatcher</div>
+			<div class="setting-description">Restart the application server; this page reloads when it is back</div>
+		</div>
+		<div class="setting-control">
+			<button type="button" class="btn btn-outline-danger" onclick="restartApplication()">
+				Restart Application
+			</button>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
 			<div class="setting-label">Exit CardWatcher</div>
 			<div class="setting-description">Shut down the application server and close the browser</div>
 		</div>
@@ -474,6 +486,28 @@ function exitApplication() {
 		.catch(() => {
 			document.body.innerHTML = '<div style="text-align: center; padding: 100px; font-family: sans-serif;"><h1>CardWatcher has been shut down.</h1><p>You can close this browser tab.</p></div>';
 		});
+}
+
+function restartApplication() {
+	if (!confirm('Restart CardWatcher?')) return;
+	var page = '<div style="text-align: center; padding: 100px; font-family: sans-serif;"><h1>Restarting CardWatcher...</h1><p id="restartStatus">Waiting for the server to come back.</p></div>';
+	fetch('/api/restart', { method: 'POST' })
+		.then(r => r.json())
+		.then(data => {
+			if (!data.success) { alert(data.message); return; }
+			document.body.innerHTML = page;
+			var attempts = 0;
+			// Give the old process time to exit before polling the new one.
+			setTimeout(function poll() {
+				fetch('/settings', { cache: 'no-store' })
+					.then(r => { if (r.ok) location.reload(); else throw 0; })
+					.catch(() => {
+						if (++attempts < 60) setTimeout(poll, 1000);
+						else document.getElementById('restartStatus').textContent = 'The server did not come back. Start CardWatcher manually.';
+					});
+			}, 1500);
+		})
+		.catch(err => alert('Error: ' + err));
 }
 
 function saveSettings() {

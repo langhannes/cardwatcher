@@ -477,8 +477,23 @@ def test_period_metrics_report_graded_alongside_raw():
     assert set(metrics['graded']) == {"PSA 10", "BGS 9.5"}
     assert metrics['graded_premium'] > 1
     # The headline raw *prices* must still not see the slabs.
-    assert metrics['current_min'] == 40.0
     assert metrics['current_avg'] < 100
+
+
+def test_from_price_includes_graded_listings():
+    """"From" is the cheapest copy on offer, slabbed or not."""
+    now = time.time()
+    page = _FakePage([
+        make_listing(seller="a", price=40.0, date=now, first_date=now - 30 * 86400),
+        make_listing(seller="b", price=25.0, date=now, first_date=now - 30 * 86400,
+                     grade_company="CGC", grade=8.0),
+    ])
+
+    metrics = watcherbase.calculate_all_period_averages(page)
+
+    assert metrics['current_min'] == 25.0
+    assert metrics['1w']['historical_min'] == 25.0
+    assert metrics['current_avg'] == 40.0
 
 
 # --- supply changes: removals must not vanish -------------------------------

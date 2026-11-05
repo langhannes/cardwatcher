@@ -812,6 +812,43 @@ def exit_application():
     return jsonify({"success": True, "message": "Shutting down..."})
 
 
+@app.route('/api/restart', methods=['POST'])
+def restart_application():
+    """Restart the application: launch a fresh process, then exit this one.
+
+    The new process is told (via CARDWATCHER_RESTART_PORT) to wait for this
+    process to release the port and to skip opening a browser tab, since the
+    settings page reloads itself once the new server answers.
+    """
+    import sys
+    import subprocess
+    import time
+    from app.config import IS_FROZEN
+
+    if IS_FROZEN:
+        cmd = [sys.executable] + sys.argv[1:]
+    else:
+        cmd = [sys.executable] + sys.argv
+
+    env = os.environ.copy()
+    env['CARDWATCHER_RESTART_PORT'] = str(request.environ['SERVER_PORT'])
+    # A onefile build must unpack itself afresh; otherwise the child would
+    # reuse this process's temp dir, which is deleted when we exit.
+    env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+
+    try:
+        subprocess.Popen(cmd, env=env, cwd=os.getcwd())
+    except Exception as e:
+        return jsonify({"success": False, "message": f"Could not restart: {e}"})
+
+    def shutdown():
+        time.sleep(0.5)
+        os._exit(0)
+
+    threading.Thread(target=shutdown).start()
+    return jsonify({"success": True, "message": "Restarting..."})
+
+
 # Sync API routes
 @app.route('/api/sync/status', methods=['GET'])
 def sync_status():
@@ -891,6 +928,17 @@ if __name__ == '__main__':
 
     # Find an available port
     port = args.port
+    restart_port = os.environ.pop('CARDWATCHER_RESTART_PORT', None)
+    if restart_port:
+        # Restarted from the settings page: reclaim the old port once the
+        # previous process has let go of it, and don't open another tab.
+        import time
+        port = int(restart_port)
+        for _ in range(50):
+            if is_port_available(port):
+                break
+            time.sleep(0.2)
+        args.no_browser = True
     if not is_port_available(port):
         print(f"Port {port} is in use, looking for an available port...")
         port = find_available_port(port + 1)
