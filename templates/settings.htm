@@ -91,6 +91,7 @@
 
 <link href="{{ url_for('static', filename='dark.css') }}" rel="stylesheet">
 <script src="{{ url_for('static', filename='theme.js') }}"></script>
+<script src="{{ url_for('static', filename='cf-alert.js') }}" defer></script>
 </head>
 <body>
 
@@ -273,6 +274,36 @@
 			<div class="form-check form-switch">
 				<input class="form-check-input" type="checkbox" name="browser_minimized" {% if settings.browser_minimized %}checked{% endif %}>
 			</div>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Phone Alert (ntfy topic)</div>
+			<div class="setting-description">When Cloudflare pauses scraping, push an alert to the <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a> app subscribed to this topic. Pick a long, unguessable name. Empty = off.</div>
+		</div>
+		<div class="setting-control">
+			<input type="text" class="form-control form-control-sm" name="ntfy_topic" value="{{ settings.ntfy_topic or '' }}" placeholder="e.g. cardwatcher-x7k2q9" style="width: 220px;">
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">ntfy Server</div>
+			<div class="setting-description">Leave as ntfy.sh unless you host your own</div>
+		</div>
+		<div class="setting-control">
+			<input type="text" class="form-control form-control-sm" name="ntfy_server" value="{{ settings.ntfy_server or 'https://ntfy.sh' }}" style="width: 220px;">
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">App Address for Phone</div>
+			<div class="setting-description">Opened when you tap the alert, e.g. your Tailscale address <code>http://laptop-name:5000</code></div>
+		</div>
+		<div class="setting-control">
+			<input type="text" class="form-control form-control-sm" name="app_public_url" value="{{ settings.app_public_url or '' }}" placeholder="http://laptop-name:5000" style="width: 220px;">
 		</div>
 	</div>
 </div>
@@ -533,6 +564,9 @@ function saveSettings() {
 		show_more_limit: parseInt(form.querySelector('[name="show_more_limit"]').value) || 20,
 		browser_headless: form.querySelector('[name="browser_headless"]').checked,
 		browser_minimized: form.querySelector('[name="browser_minimized"]').checked,
+		ntfy_topic: form.querySelector('[name="ntfy_topic"]').value.trim(),
+		ntfy_server: form.querySelector('[name="ntfy_server"]').value.trim() || 'https://ntfy.sh',
+		app_public_url: form.querySelector('[name="app_public_url"]').value.trim(),
 		default_sort_by: form.querySelector('[name="default_sort_by"]').value,
 		default_sort_order: form.querySelector('[name="default_sort_order"]').value,
 		default_price_period: form.querySelector('[name="default_price_period"]').value,

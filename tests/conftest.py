@@ -11,6 +11,15 @@ from app.listing import Listing, Seller
 FIXTURES_DIR = os.path.join(os.path.dirname(__file__), "fixtures")
 
 
+@pytest.fixture(autouse=True)
+def _isolated_challenge_log(tmp_path, monkeypatch):
+    """Keep the Cloudflare tap log out of the real data directory."""
+    import app.config as config
+    log_dir = tmp_path / "cf_logs"
+    monkeypatch.setattr(config, "CF_LOG_DIR", str(log_dir))
+    return log_dir
+
+
 @pytest.fixture
 def fixtures_dir():
     return FIXTURES_DIR

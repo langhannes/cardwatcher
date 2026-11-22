@@ -240,6 +240,55 @@ def stop_download():
     return jsonify(result)
 
 
+@app.route('/api/download/show_browser', methods=['POST'])
+def show_download_browser():
+    """Bring the scraping Chrome window to the front (to solve a Cloudflare check)."""
+    return jsonify(download_manager.show_browser())
+
+
+@app.route('/api/download/challenge/screenshot', methods=['GET'])
+def challenge_screenshot():
+    """Live view of the blocked page for solving it from another device."""
+    from flask import Response
+    img = download_manager.challenge_screenshot()
+    if img is None:
+        return Response(status=404)
+    return Response(img, mimetype='image/jpeg',
+                    headers={'Cache-Control': 'no-store'})
+
+
+@app.route('/api/download/challenge/click', methods=['POST'])
+def challenge_click():
+    """Relay a tap on the screenshot into the blocked page."""
+    data = request.get_json() or {}
+    return jsonify(download_manager.challenge_click(data.get('fx'), data.get('fy')))
+
+
+@app.route('/api/download/challenge/history', methods=['GET'])
+def challenge_history():
+    """Past challenge episodes and where they were solved (tap log review)."""
+    from app import challenge_log
+    limit = request.args.get('limit', default=20, type=int)
+    return jsonify(challenge_log.history(max(1, min(limit, 200))))
+
+
+@app.route('/api/download/challenge/shot/<name>', methods=['GET'])
+def challenge_history_shot(name):
+    """A screenshot stored with a past tap."""
+    from flask import send_file, Response
+    from app import challenge_log
+    path = challenge_log.screenshot_path(name)
+    if path is None:
+        return Response(status=404)
+    return send_file(path, mimetype='image/jpeg')
+
+
+@app.route('/api/download/resume', methods=['POST'])
+def resume_download():
+    """Resume after a Cloudflare block (re-check / one retry)."""
+    return jsonify(download_manager.resume())
+
+
 @app.route('/api/download/status', methods=['GET'])
 def download_status():
     status = download_manager.get_status()
@@ -803,6 +852,7 @@ def exit_application():
         # Give time for response to be sent
         import time
         time.sleep(0.5)
+        download_manager.shutdown_browser()  # else its Chrome is orphaned
         os._exit(0)
 
     # Start shutdown in background thread
@@ -836,6 +886,9 @@ def restart_application():
     # reuse this process's temp dir, which is deleted when we exit.
     env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
 
+    # Close the scraping Chrome before the new process can launch its own on
+    # the same profile (one Chrome per profile; see shutdown_browser).
+    download_manager.shutdown_browser()
     try:
         subprocess.Popen(cmd, env=env, cwd=os.getcwd())
     except Exception as e:

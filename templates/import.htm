@@ -68,6 +68,7 @@
 </style>
 <link href="{{ url_for('static', filename='dark.css') }}" rel="stylesheet">
 <script src="{{ url_for('static', filename='theme.js') }}"></script>
+<script src="{{ url_for('static', filename='cf-alert.js') }}" defer></script>
 </head>
 <body>
 
@@ -265,7 +266,7 @@
 let pollTimer = null;
 
 function fmtStatus(s) {
-	return { idle: 'Idle', running: 'Running', waiting: 'Waiting', stopping: 'Stopping', importing: 'Importing' }[s] || s;
+	return { idle: 'Idle', running: 'Running', waiting: 'Waiting', stopping: 'Stopping', importing: 'Importing', blocked: 'Paused – Cloudflare check' }[s] || s;
 }
 
 function applyStatus(data) {

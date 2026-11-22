@@ -27,6 +27,95 @@ from app.watcherbase import watcherbase
 from app.config import PAGES_DIR, DOWNLOADS_DIR, IMAGES_DIR, get_setting
 
 
+# Where a "minimized" browser is parked. A truly minimized (or fully covered)
+# Chrome window is treated as hidden: timers are throttled and nothing renders,
+# so Cloudflare's challenge never completes on its own and only resolves once
+# the window comes to the foreground. Parking it off-screen, with occlusion
+# detection and backgrounding turned off, keeps it out of the way while Chrome
+# still treats it as a visible, live page.
+OFFSCREEN_POS = (-3000, 0)
+ONSCREEN_POS = (50, 50)
+
+# Chrome flags that stop a background/occluded window from being throttled.
+_NO_THROTTLE_ARGS = [
+    '--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+    '--disable-features=CalculateNativeWinOcclusion',
+]
+
+
+def _profile_dir():
+    """Persistent Chrome profile dir. Keeping it across runs keeps Cloudflare's
+    cf_clearance cookie, so a solved challenge isn't asked again on every
+    browser restart (the worker closes the browser after 30s idle)."""
+    path = get_setting('browser_profile_dir') or os.path.join(
+        os.path.expanduser("~"), ".cardwatcher_chrome_profile")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def _orphaned_profile_pids(procs, live_pids, profile):
+    """PIDs of Chrome *browser* processes on our profile whose parent is gone.
+
+    procs: [{ProcessId, ParentProcessId, CommandLine}] for chrome.exe.
+    Renderer/GPU helpers (``--type=``) die with their browser, so only the
+    top process matters. A live parent means another CardWatcher instance
+    owns that browser - never touch it.
+    """
+    want = os.path.normcase(os.path.normpath(profile))
+    out = []
+    for p in procs or []:
+        cmd = p.get("CommandLine") or ""
+        if "--type=" in cmd:
+            continue
+        low = os.path.normcase(cmd.replace('"', ''))
+        idx = low.find("--user-data-dir=")
+        if idx < 0:
+            continue
+        arg = low[idx + len("--user-data-dir="):].split(" --")[0].strip()
+        if os.path.normcase(os.path.normpath(arg)) != want:
+            continue
+        if p.get("ParentProcessId") in live_pids:
+            continue
+        out.append(p["ProcessId"])
+    return out
+
+
+def _kill_orphaned_profile_chrome(profile):
+    """Chrome allows one process per profile: a later launch hands off to the
+    existing one (opening a blank window there) and exits, so chromedriver
+    gets "cannot connect to chrome". An orphan is left behind when the app is
+    killed without quitting its browser (restart, exe swap, crash). Clear it
+    before launching. Windows only; any failure just skips the cleanup."""
+    if os.name != "nt":
+        return
+    import json
+    import subprocess
+    ps = ("$c = @(Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | "
+          "Select-Object ProcessId,ParentProcessId,CommandLine); "
+          "$p = @(Get-Process | ForEach-Object Id); "
+          "@{procs=$c; pids=$p} | ConvertTo-Json -Depth 3 -Compress")
+    try:
+        res = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                             capture_output=True, text=True, timeout=20,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        data = json.loads(res.stdout or "{}")
+        procs = data.get("procs") or []
+        if isinstance(procs, dict):
+            procs = [procs]
+        orphans = _orphaned_profile_pids(procs, set(data.get("pids") or []), profile)
+        for pid in orphans:
+            print(f"  Closing orphaned browser on the profile (PID {pid})")
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                           capture_output=True, timeout=15,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if orphans:
+            time.sleep(2)  # let Chrome release the profile lock
+    except Exception as e:
+        print(f"  Orphaned-browser check skipped: {e}")
+
+
 def create_browser():
     """
     Create a new undetected Chrome browser instance.
@@ -38,16 +127,25 @@ def create_browser():
     print("Initializing Chrome browser...")
     try:
         options = uc.ChromeOptions()
+        headless = get_setting('browser_headless', False)
 
         # Check settings for headless mode
-        if get_setting('browser_headless', False):
+        if headless:
             options.add_argument('--headless')
             print("  Running in headless mode")
 
-        # Check settings for minimized start
+        for arg in _NO_THROTTLE_ARGS:
+            options.add_argument(arg)
+
+        # Park off-screen instead of minimizing (see OFFSCREEN_POS)
         browser_minimized = get_setting('browser_minimized', True)
-        if browser_minimized and not get_setting('browser_headless', False):
-            options.add_argument('--start-minimized')
+        if browser_minimized and not headless:
+            options.add_argument(f'--window-position={OFFSCREEN_POS[0]},{OFFSCREEN_POS[1]}')
+        options.add_argument('--window-size=1280,1000')
+
+        profile = _profile_dir()
+        print(f"  Using browser profile: {profile}")
+        _kill_orphaned_profile_chrome(profile)
 
         # Detect installed Chrome version to avoid chromedriver mismatch
         version_main = None
@@ -67,18 +165,20 @@ def create_browser():
         except Exception as e:
             print(f"  Could not detect Chrome version: {e}")
 
+        kwargs = {'options': options, 'user_data_dir': profile}
         if version_main:
-            driver = uc.Chrome(options=options, version_main=version_main)
-        else:
-            driver = uc.Chrome(options=options)
+            kwargs['version_main'] = version_main
+        driver = uc.Chrome(**kwargs)
 
-        # Minimize the window programmatically (more reliable than --start-minimized)
-        if browser_minimized and not get_setting('browser_headless', False):
-            try:
-                driver.minimize_window()
-            except:
-                pass  # Some environments don't support minimize
-            print("[OK] Browser initialized (minimized)\n")
+        # Let the page believe it has focus even while parked in the background.
+        try:
+            driver.execute_cdp_cmd('Emulation.setFocusEmulationEnabled', {'enabled': True})
+        except Exception:
+            pass
+
+        if browser_minimized and not headless:
+            park_window(driver)
+            print("[OK] Browser initialized (parked off-screen)\n")
         else:
             print("[OK] Browser initialized\n")
 
@@ -87,6 +187,118 @@ def create_browser():
     except Exception as e:
         print(f"[ERROR] Failed to initialize browser: {e}")
         return None
+
+
+def park_window(driver):
+    """Move the window off-screen (never minimize — that stalls Cloudflare).
+    No-op unless the 'minimized' setting is on."""
+    if not get_setting('browser_minimized', True) or get_setting('browser_headless', False):
+        return
+    try:
+        driver.set_window_position(*OFFSCREEN_POS)
+    except Exception:
+        pass
+
+
+def bring_to_front(driver):
+    """Show the window on-screen and focused so the user can solve a check."""
+    try:
+        driver.switch_to.window(driver.current_window_handle)
+        # Selenium has no "raise window"; minimize + set rect (which restores)
+        # makes Windows bring it to the foreground.
+        driver.minimize_window()
+        driver.set_window_rect(x=ONSCREEN_POS[0], y=ONSCREEN_POS[1], width=1280, height=1000)
+    except Exception:
+        pass
+
+
+# Interstitial a human can clear (checkbox / "verify you are human").
+_CHALLENGE_TITLES = ("just a moment", "einen moment", "nur einen moment", "attention required")
+# Hard block / rate limit: nothing to tick, only time helps.
+_DENIED_TITLES = ("access denied", "error 1015", "error 1020", "you are being rate limited",
+                  "zugriff verweigert")
+
+BLOCK_CHALLENGE = "challenge"
+BLOCK_DENIED = "denied"
+
+
+def detect_block(driver):
+    """What Cloudflare is showing instead of the page, from the DOM only.
+
+    Returns None (real page / nothing blocking), BLOCK_CHALLENGE or
+    BLOCK_DENIED. Never navigates or reloads — while blocked, every extra
+    request counts against us.
+    """
+    try:
+        title = (driver.title or "").lower()
+        if any(t in title for t in _DENIED_TITLES):
+            return BLOCK_DENIED
+        if any(t in title for t in _CHALLENGE_TITLES):
+            return BLOCK_CHALLENGE
+        if driver.find_elements(By.CLASS_NAME, "table-body"):
+            return None
+        src = driver.page_source.lower()
+        if "challenges.cloudflare.com" in src or "cf-turnstile" in src or "challenge-form" in src:
+            return BLOCK_CHALLENGE
+        if "cf-error-details" in src and ("1015" in src or "1020" in src):
+            return BLOCK_DENIED
+        return None
+    except Exception:
+        return None
+
+
+# Finds the Turnstile checkbox widget's box in CSS pixels. The iframe itself
+# usually sits in a closed shadow root, so several routes are tried, most
+# specific first; the size bounds keep a page container from passing as it.
+_LOCATE_WIDGET_JS = r"""
+const fits = r => r && r.width >= 150 && r.width <= 600 && r.height >= 40 && r.height <= 120;
+const box = (el, via) => {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return fits(r) ? {x: r.left, y: r.top, w: r.width, h: r.height, via: via} : null;
+};
+let hit = box(document.querySelector('iframe[src*="challenges.cloudflare.com"]'), 'iframe');
+if (hit) return hit;
+for (const sel of ['.cf-turnstile', '#cf-turnstile', '[id^="cf-chl-widget"]']) {
+  hit = box(document.querySelector(sel), sel);
+  if (hit) return hit;
+}
+let el = document.querySelector('input[name="cf-turnstile-response"]');
+while (el && el !== document.body) {
+  hit = box(el, 'response-input');
+  if (hit) return hit;
+  el = el.parentElement;
+}
+const sized = [...document.querySelectorAll('div')].filter(d => {
+  const r = d.getBoundingClientRect();
+  return r.width >= 280 && r.width <= 320 && r.height >= 60 && r.height <= 70;
+});
+return sized.length === 1 ? box(sized[0], 'size') : null;
+"""
+
+
+def locate_challenge_widget(driver):
+    """The checkbox widget's box as {x, y, w, h, via} in CSS pixels of the
+    viewport (what Input.dispatchMouseEvent takes), or None if not found."""
+    try:
+        r = driver.execute_script(_LOCATE_WIDGET_JS)
+    except Exception:
+        return None
+    if not isinstance(r, dict) or not all(k in r for k in ("x", "y", "w", "h")):
+        return None
+    return r
+
+
+def wait_for_auto_clear(driver, timeout):
+    """Give a challenge `timeout` seconds to clear on its own (Cloudflare's
+    non-interactive check often does). Polls the DOM only. Returns the block
+    kind still showing, or None."""
+    deadline = time.time() + timeout
+    kind = detect_block(driver)
+    while kind == BLOCK_CHALLENGE and time.time() < deadline:
+        time.sleep(1)
+        kind = detect_block(driver)
+    return kind
 
 
 def is_session_valid(driver):
@@ -128,7 +340,7 @@ def get_already_downloaded():
         print(f"[WARNING] Could not check downloads folder: {e}")
     return downloaded
 
-def download_page_with_selenium(driver, page_name, counter):
+def download_page_with_selenium(driver, page_name, counter, on_status=None):
     """
     Download a single CardMarket page using Selenium.
 
@@ -136,9 +348,13 @@ def download_page_with_selenium(driver, page_name, counter):
         driver: Selenium WebDriver instance
         page_name: Name of the .json file (e.g., "Pokemon_Base-Set_Charizard.json")
         counter: Unique counter for naming the downloaded file
+        on_status: unused, kept for callers
 
     Returns:
-        str: "success", "failed", or "invalid_session" (needs browser restart)
+        str: "success", "failed", "invalid_session" (needs browser restart),
+        or BLOCK_CHALLENGE / BLOCK_DENIED when Cloudflare is in the way. On a
+        block the browser is left on the blocked page; once it clears,
+        scrape_loaded_page() finishes the job without loading it again.
     """
     try:
         page_link = watcherbase.get_address_from_name(page_name)
@@ -155,18 +371,38 @@ def download_page_with_selenium(driver, page_name, counter):
         print(f"Waiting {initial_wait:.1f}s for page to load...")
         time.sleep(initial_wait)
 
-        # Check for Cloudflare challenge
+        # Check for Cloudflare. Only the DOM is read from here on: no reload,
+        # no retry — a blocked client that keeps requesting digs itself deeper.
         print("Checking for Cloudflare challenge...")
+        block = wait_for_auto_clear(driver, get_setting('page_load_timeout', 30))
+        if block:
+            print(f"[BLOCKED] Cloudflare {block} - pausing")
+            return block
+
+        return scrape_loaded_page(driver, page_name, counter)
+
+    except InvalidSessionIdException as e:
+        print(f"[ERROR] Browser session invalid - need to restart browser")
+        return "invalid_session"
+
+    except WebDriverException as e:
+        if "invalid session id" in str(e).lower():
+            print(f"[ERROR] Browser session invalid - need to restart browser")
+            return "invalid_session"
+        print(f"[ERROR] Error downloading {page_name}: {e}")
+        return "failed"
+
+    except Exception as e:
+        print(f"[ERROR] Error downloading {page_name}: {e}")
+        return "failed"
+
+
+def scrape_loaded_page(driver, page_name, counter):
+    """Save the CardMarket page the browser is already showing (after any
+    Cloudflare check has cleared): load all listings, write the HTML, fetch
+    the product image. Returns "success", "failed" or "invalid_session"."""
+    try:
         page_timeout = get_setting('page_load_timeout', 30)
-        try:
-            # Wait for Cloudflare to resolve
-            WebDriverWait(driver, page_timeout).until(
-                lambda d: "cardmarket.com" in d.current_url and "challenge" not in d.page_source.lower()
-            )
-            print("[OK] Cloudflare check passed or not present")
-        except:
-            print("[WARNING] Cloudflare challenge detected - waiting for manual resolution...")
-            time.sleep(10)
 
         # Wait for the listings table to load
         print("Waiting for listings table...")
@@ -382,6 +618,23 @@ def download_all_pages(max_pages=None):
                 print("[OK] Browser restarted successfully - continuing download\n")
 
             result = download_page_with_selenium(driver, page_name, counter)
+
+            if result == BLOCK_DENIED:
+                print("\n[BLOCKED] Cloudflare denied access / rate limited - stopping."
+                      " Try again later.")
+                break
+            if result == BLOCK_CHALLENGE:
+                # Pause everything until a human clears it; no reloads meanwhile.
+                print("\n[BLOCKED] Cloudflare check - solve it in the Chrome window."
+                      " Waiting (Ctrl+C to abort)...")
+                bring_to_front(driver)
+                while is_session_valid(driver) and detect_block(driver) == BLOCK_CHALLENGE:
+                    time.sleep(2)
+                if not is_session_valid(driver) or detect_block(driver):
+                    print("[BLOCKED] Not cleared - stopping.")
+                    break
+                park_window(driver)
+                result = scrape_loaded_page(driver, page_name, counter)
 
             if result == "success":
                 successful += 1

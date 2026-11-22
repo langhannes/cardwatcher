@@ -193,7 +193,7 @@ def test_worker_processes_single_and_imports(monkeypatch):
     monkeypatch.setattr(dm_module, "create_browser", lambda: object())
     monkeypatch.setattr(dm_module, "is_session_valid", lambda d: True)
     monkeypatch.setattr(dm_module, "download_page_with_selenium",
-                        lambda d, name, c: "success")
+                        lambda d, name, c, **kw: "success")
     imported = {"count": 0}
 
     def fake_import():

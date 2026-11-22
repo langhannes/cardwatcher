@@ -37,7 +37,15 @@ DEFAULT_SETTINGS = {
     "page_load_timeout": 30,      # Cloudflare/page load timeout (seconds)
     "show_more_limit": 20,        # Max "Show More" button clicks
     "browser_headless": False,    # Run browser in headless mode
-    "browser_minimized": True,    # Start browser minimized
+    "browser_minimized": True,    # Keep the browser out of the way (parked off-screen, not minimized)
+    # Persistent Chrome profile so Cloudflare's clearance cookie survives browser
+    # restarts; None = ~/.cardwatcher_chrome_profile.
+    "browser_profile_dir": None,
+
+    # Phone push when scraping is paused by Cloudflare (ntfy; off when empty)
+    "ntfy_topic": "",
+    "ntfy_server": "https://ntfy.sh",
+    "app_public_url": "",  # e.g. http://<tailscale-name>:5000 — opened from the push
 
     # Display defaults
     "default_sort_by": "name",           # name, price, priceChange, percentChange, lowestPrice
@@ -175,6 +183,9 @@ DOWNLOADS_DIR = os.path.join(DATA_DIR, "downloads")
 # Quarantine for downloaded .htm files that raised during import (WP2). Kept,
 # not deleted, so a bad page can be inspected instead of silently lost.
 FAILED_DIR = os.path.join(DOWNLOADS_DIR, "failed")
+# Machine-specific diagnostics (Cloudflare tap log, see app/challenge_log.py).
+# Self-gitignored: it lives in the data repo but is never synced.
+CF_LOG_DIR = os.path.join(DATA_DIR, "logs")
 
 # Collection file location - default in user's home directory, but configurable via settings
 _DEFAULT_COLLECTION_FILE = os.path.join(os.path.expanduser("~"), ".cardwatcher_collection.json")
@@ -185,7 +196,7 @@ COLLECTION_FILE = _saved_collection if _saved_collection else _DEFAULT_COLLECTIO
 def update_paths(data_dir):
     """Update all path constants with a new data directory.
     Note: COLLECTION_FILE is NOT updated - it stays in user's home directory."""
-    global DATA_DIR, PAGES_DIR, ARCHIVE_DIR, IMAGES_DIR, CHANGES_DIR, DOWNLOADS_DIR, FAILED_DIR
+    global DATA_DIR, PAGES_DIR, ARCHIVE_DIR, IMAGES_DIR, CHANGES_DIR, DOWNLOADS_DIR, FAILED_DIR, CF_LOG_DIR
     DATA_DIR = data_dir
     PAGES_DIR = os.path.join(DATA_DIR, "pages")
     ARCHIVE_DIR = os.path.join(DATA_DIR, "archive")
@@ -193,3 +204,4 @@ def update_paths(data_dir):
     CHANGES_DIR = os.path.join(DATA_DIR, "changes")
     DOWNLOADS_DIR = os.path.join(DATA_DIR, "downloads")
     FAILED_DIR = os.path.join(DOWNLOADS_DIR, "failed")
+    CF_LOG_DIR = os.path.join(DATA_DIR, "logs")
