@@ -16,6 +16,8 @@ line, append-only, so a crash costs at most the line being written. Events:
                  (``source``: ``remote`` from the phone, ``auto`` replayed)
 * ``auto_tried`` - the pre-alert replay of a previous solve: whether a tap
                  was sent, whether the page cleared, or why it was skipped
+* ``widget_backfill`` - widget box and offset for an older ``tap``, found
+                 afterwards in its screenshot (app.backfill_widget_offsets)
 * ``ended``    - the episode's outcome (``cleared``, ``stopped``, ``retried``,
                  ``browser_closed``, ``error``), tap count and duration
 
@@ -112,6 +114,13 @@ def history(limit=20):
                                "wx", "wy", "ww", "wh", "rx", "ry", "via", "screenshot")})
         elif ev == "ended":
             e.update(outcome=row.get("outcome"), secs=row.get("secs"))
+        elif ev == "widget_backfill":
+            # Widget box worked out later from the tap's screenshot
+            # (app.backfill_widget_offsets) for taps logged without one.
+            for t in e["taps"]:
+                if t.get("tap") == row.get("tap") and t.get("rx") is None:
+                    t.update({k: row.get(k) for k in
+                              ("wx", "wy", "ww", "wh", "rx", "ry", "via")})
     result = []
     for ep in reversed(order):
         e = episodes[ep]

@@ -313,12 +313,15 @@ def test_auto_tap_replays_relative_to_widget_without_alerting(mgr, monkeypatch, 
     assert rows[-1]["event"] == "ended" and rows[-1]["outcome"] == "cleared"
 
 
-def test_auto_tap_scales_offset_to_widget_size(mgr, monkeypatch, _isolated_challenge_log):
-    _seed_solve(20.0, 30.0, ww=200.0, wh=60.0)
-    drv = SolvableDriver(at=(530.0, 432.5))        # 500 + 20*1.5, 400 + 30*65/60
-    _auto_setup(mgr, monkeypatch, drv)
-    mgr.download_single_page("Card_Scale")
-    assert _wait(lambda: "Card_Scale" in mgr.get_status()["finished"])
+def test_auto_tap_offset_not_scaled_by_wrapper_width(mgr, monkeypatch, _isolated_challenge_log):
+    # Page script can only see the widget's full-width wrapper; the widget
+    # sits at its left edge, so the offset applies unscaled from x/y.
+    _seed_solve(21.0, 33.0, ww=300.0, wh=65.0)
+    wrapper = dict(WIDGET, w=896.0, via="response-input")
+    drv = SolvableDriver(at=(521.0, 433.0))
+    _auto_setup(mgr, monkeypatch, drv, widget=wrapper)
+    mgr.download_single_page("Card_Wrap")
+    assert _wait(lambda: "Card_Wrap" in mgr.get_status()["finished"])
 
 
 def test_auto_tap_needs_more_than_ten_solves(mgr, monkeypatch, _isolated_challenge_log):

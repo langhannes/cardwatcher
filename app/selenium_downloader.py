@@ -247,39 +247,69 @@ def detect_block(driver):
         return None
 
 
-# Finds the Turnstile checkbox widget's box in CSS pixels. The iframe itself
-# usually sits in a closed shadow root, so several routes are tried, most
-# specific first; the size bounds keep a page container from passing as it.
+# Fallback locator, from page script. On CardMarket's interstitial the
+# Turnstile iframe sits in a CLOSED shadow root on an empty <div> next to the
+# hidden response input, so page script can't see it. What it can see is the
+# host's block-level wrapper: as wide as the content column (~896px) and as
+# tall as the widget, with the widget drawn at its left edge. So that box's
+# left/top are the widget's - all a tap offset needs - and only the height is
+# checked (widget-tall, not a whole section).
 _LOCATE_WIDGET_JS = r"""
-const fits = r => r && r.width >= 150 && r.width <= 600 && r.height >= 40 && r.height <= 120;
 const box = (el, via) => {
   if (!el) return null;
   const r = el.getBoundingClientRect();
-  return fits(r) ? {x: r.left, y: r.top, w: r.width, h: r.height, via: via} : null;
+  return (r.height >= 40 && r.height <= 120 && r.width >= 150)
+    ? {x: r.left, y: r.top, w: r.width, h: r.height, via: via} : null;
 };
 let hit = box(document.querySelector('iframe[src*="challenges.cloudflare.com"]'), 'iframe');
 if (hit) return hit;
-for (const sel of ['.cf-turnstile', '#cf-turnstile', '[id^="cf-chl-widget"]']) {
-  hit = box(document.querySelector(sel), sel);
-  if (hit) return hit;
-}
 let el = document.querySelector('input[name="cf-turnstile-response"]');
 while (el && el !== document.body) {
   hit = box(el, 'response-input');
   if (hit) return hit;
   el = el.parentElement;
 }
-const sized = [...document.querySelectorAll('div')].filter(d => {
-  const r = d.getBoundingClientRect();
-  return r.width >= 280 && r.width <= 320 && r.height >= 60 && r.height <= 70;
-});
-return sized.length === 1 ? box(sized[0], 'size') : null;
+return null;
 """
+
+
+def _widget_box_via_cdp(driver):
+    """The Turnstile iframe's border box, found through the DevTools DOM
+    domain, which (unlike page script) pierces closed shadow roots. Pure
+    inspection: nothing is run inside the page."""
+    doc = driver.execute_cdp_cmd('DOM.getDocument', {'depth': -1, 'pierce': True})
+    stack = [doc.get('root') or {}]
+    while stack:
+        n = stack.pop()
+        if n.get('nodeName') == 'IFRAME':
+            a = n.get('attributes') or []
+            attrs = dict(zip(a[0::2], a[1::2]))
+            if ('challenges.cloudflare.com' in attrs.get('src', '')
+                    or attrs.get('id', '').startswith('cf-chl-widget')):
+                quad = driver.execute_cdp_cmd(
+                    'DOM.getBoxModel', {'backendNodeId': n['backendNodeId']})['model']['border']
+                xs, ys = quad[0::2], quad[1::2]
+                w, h = max(xs) - min(xs), max(ys) - min(ys)
+                if w > 0 and h > 0:
+                    return {"x": min(xs), "y": min(ys), "w": w, "h": h, "via": "cdp-iframe"}
+        for key in ('children', 'shadowRoots', 'pseudoElements'):
+            stack.extend(n.get(key) or [])
+        if n.get('contentDocument'):
+            stack.append(n['contentDocument'])
+    return None
 
 
 def locate_challenge_widget(driver):
     """The checkbox widget's box as {x, y, w, h, via} in CSS pixels of the
-    viewport (what Input.dispatchMouseEvent takes), or None if not found."""
+    viewport (what Input.dispatchMouseEvent takes), or None if not found.
+    x/y is the widget's top-left; w may be the wider wrapper's (see
+    _LOCATE_WIDGET_JS), so tap offsets are taken from x/y only."""
+    try:
+        r = _widget_box_via_cdp(driver)
+        if r:
+            return r
+    except Exception:
+        pass
     try:
         r = driver.execute_script(_LOCATE_WIDGET_JS)
     except Exception:

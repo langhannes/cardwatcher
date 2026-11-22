@@ -366,10 +366,10 @@ class DownloadManager:
             challenge_log.record("auto_tried", episode=self._episode, tapped=False,
                                  reason="checkbox widget not found in page")
             return False
-        # Same offset inside the widget; scaled in case the widget is drawn at
-        # another size (it's normally a fixed 300x65).
-        x = wb["x"] + sol["rx"] * (wb["w"] / sol["ww"] if sol.get("ww") else 1)
-        y = wb["y"] + sol["ry"] * (wb["h"] / sol["wh"] if sol.get("wh") else 1)
+        # Same offset from the widget's top-left. Not scaled: Turnstile draws
+        # a fixed-size box, and the located width may be its wrapper's.
+        x = wb["x"] + sol["rx"]
+        y = wb["y"] + sol["ry"]
         res = self._tap(driver, "auto", x=x, y=y)
         cleared = False
         if res["success"]:
