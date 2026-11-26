@@ -137,6 +137,7 @@
     imageBase: "images/",                       // CardWatcher: "data/images/"
     priceHistoryUrl: "changes/price_history.json", // CardWatcher: "data/price_history.json"
     manifestUrl: "manifest.json",               // CardWatcher: "api/manifest"
+    marketUrl: "changes/market.json",           // CardWatcher: "data/market.json"
     collection: false,                          // CardWatcher: true
     collectionApi: "api/collection",
     // Grid defaults when the URL omits them. CardWatcher overrides these from

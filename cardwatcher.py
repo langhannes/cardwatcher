@@ -380,6 +380,17 @@ def serve_price_history():
     return send_from_directory(CHANGES_DIR, 'price_history.json')
 
 
+@app.route('/data/market.json')
+def serve_market():
+    """Market statistics per card game (app/market.py). Built on first use
+    and refreshed when older than six hours; imports refresh it hourly."""
+    from app import market
+    market.rebuild_if_stale(max_age=6 * 3600)
+    if market.age_seconds() is None:
+        return jsonify({"error": "no market data"}), 404
+    return send_from_directory(CHANGES_DIR, market.MARKET_FILE, max_age=0)
+
+
 @app.route('/api/manifest', methods=['GET'])
 def api_manifest():
     """Active + archived card index ({canonical, updated}) for the viewer JS."""

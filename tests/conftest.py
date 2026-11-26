@@ -20,6 +20,14 @@ def _isolated_challenge_log(tmp_path, monkeypatch):
     return log_dir
 
 
+@pytest.fixture(autouse=True)
+def _no_market_rebuild_on_import(monkeypatch):
+    """An import would otherwise rebuild market.json from every page in the
+    (possibly real) PAGES_DIR. test_market exercises the hook itself."""
+    import app.market as market
+    monkeypatch.setattr(market, "refresh_after_import", lambda pages_dir, changes_dir: False)
+
+
 @pytest.fixture
 def fixtures_dir():
     return FIXTURES_DIR

@@ -32,6 +32,54 @@ html, body { background-image: none !important; }
    show in every panel regardless of column count. */
 .dash-spark-wrap { width: 104px; max-width: 100%; margin-top: 8px; }
 .dash-spark { width: 104px; height: 34px; overflow: visible; opacity: 0.95; }
+/* Market section (static/viewer/market.js). Series slots are the validated
+   reference categorical palette, one fixed slot per game; dark mode uses the
+   same hues stepped for the dark surface. */
+#marketPanel { --mk-s1: #2a78d6; --mk-s2: #eb6834; --mk-s3: #1baf7a; --mk-s4: #eda100;
+	--mk-s5: #e87ba4; --mk-s6: #008300; --mk-s7: #6250d6; --mk-s8: #e34948;
+	--mk-neutral: #52514e; --mk-surface: #fff; --mk-grid: #ececec; --mk-ink: #1a1a1a; --mk-muted: #8a8a8a;
+	--mk-tile: #f7f8fa; --mk-up: #1d7a3a; --mk-down: #c0392b; color: var(--mk-ink); }
+html.dark #marketPanel { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-s4: #c98500;
+	--mk-s5: #d55181; --mk-s6: #0ca30c; --mk-s7: #9085e9; --mk-s8: #e66767;
+	--mk-neutral: #c3c2b7; --mk-surface: #1f242a; --mk-grid: #333a42; --mk-ink: #e3e6ea; --mk-muted: #9aa3ad;
+	--mk-tile: #1f242a; --mk-up: #75b798; --mk-down: #ea868f; }
+.mk-controls { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
+.mk-group { display: flex; flex-wrap: wrap; gap: 6px; }
+.mk-chip { border: 1px solid var(--mk-grid); background: var(--mk-surface); color: var(--mk-ink); border-radius: 999px; padding: 4px 12px; font-size: 0.85rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.mk-chip:hover { border-color: var(--mk-muted); }
+.mk-chip.mk-on { background: var(--mk-ink); color: var(--mk-surface); border-color: var(--mk-ink); }
+.mk-key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: baseline; }
+.mk-chip .mk-key { margin-right: 0; }
+.mk-note { font-size: 0.85rem; color: var(--mk-muted); margin: -6px 0 12px; }
+.mk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-bottom: 22px; }
+.mk-tile { background: var(--mk-tile); border: 1px solid var(--mk-grid); border-radius: 12px; padding: 10px 14px; }
+.mk-v { font-size: 1.45rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.mk-v.mk-up, td.mk-up { color: var(--mk-up); } .mk-v.mk-down, td.mk-down { color: var(--mk-down); }
+.mk-k { font-size: 0.85rem; font-weight: 600; margin-top: 2px; }
+.mk-sub { font-size: 0.75rem; color: var(--mk-muted); margin-top: 2px; }
+.mk-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 22px; margin-bottom: 20px; }
+.mk-chart { min-width: 0; }
+.mk-chart .dash-subhead { margin-bottom: 2px; }
+.mk-cap { font-size: 0.75rem; color: var(--mk-muted); margin-bottom: 6px; }
+.mk-plot { position: relative; }
+.mk-svg { display: block; max-width: 100%; overflow: visible; }
+.mk-grid { stroke: var(--mk-grid); stroke-width: 1; }
+.mk-grid.mk-base { stroke: var(--mk-muted); stroke-dasharray: 2 3; }
+.mk-axis { fill: var(--mk-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.mk-end { fill: var(--mk-ink); font-size: 11px; font-variant-numeric: tabular-nums; }
+.mk-end.mk-strong { font-weight: 700; }
+.mk-cross { stroke: var(--mk-muted); stroke-width: 1; }
+.mk-hit { fill: transparent; }
+.mk-bar { fill: var(--mk-neutral); }
+.mk-bar.mk-hl { opacity: 0.7; }
+.mk-tip { position: absolute; display: none; pointer-events: none; z-index: 5; background: var(--mk-surface); color: var(--mk-ink); border: 1px solid var(--mk-grid); border-radius: 8px; padding: 6px 9px; font-size: 0.78rem; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,0.15); }
+.mk-tip-h { color: var(--mk-muted); margin-bottom: 2px; }
+.mk-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.mk-table th { font-weight: 600; color: var(--mk-muted); text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--mk-grid); white-space: nowrap; }
+.mk-table td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--mk-grid); font-variant-numeric: tabular-nums; }
+.mk-table th:first-child, .mk-table td:first-child { text-align: left; }
+.mk-few { font-size: 0.7rem; color: var(--mk-muted); border: 1px solid var(--mk-grid); border-radius: 4px; padding: 0 4px; }
+.mk-foot { font-size: 0.75rem; color: var(--mk-muted); margin-top: 8px; }
 #header .navbar { height: auto !important; min-height: 45px; }
 #header .navbar > * { align-self: center; }
 @media (max-width: 768px) { main.container { padding-top: 230px !important; } }
@@ -72,6 +120,12 @@ html, body { background-image: none !important; }
 	</div>
 
 	<section class="dash-section">
+		<h2>Market</h2>
+		<div class="dash-hint">Price and supply per card game across every tracked product. Prices are a like-for-like index of market floors, so adding a card to tracking doesn't move them.</div>
+		<div id="marketPanel"><div class="dash-empty">Loading…</div></div>
+	</section>
+
+	<section class="dash-section">
 		<h2>Biggest price movers</h2>
 		<div class="dash-hint">Largest 1-week change in the market floor (cards with &ge;10 available).</div>
 		<div class="dash-cols" id="moversPanel"><div class="dash-empty">Loading…</div></div>
@@ -95,10 +149,12 @@ window.CW_CFG = {
 	imageBase: 'data/images/',
 	priceHistoryUrl: 'data/price_history.json',
 	manifestUrl: 'api/manifest',
+	marketUrl: 'data/market.json',
 	cardHref: function (fileName) { return '?name=' + encodeURIComponent(fileName); }
 };
 </script>
 <script src="{{ url_for('static', filename='viewer/cw-common.js') }}"></script>
 <script src="{{ url_for('static', filename='viewer/dashboard.js') }}"></script>
+<script src="{{ url_for('static', filename='viewer/market.js') }}"></script>
 </body>
 </html>

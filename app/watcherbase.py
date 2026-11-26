@@ -1398,6 +1398,11 @@ class watcherbase():
         with open(os.path.join(CHANGES_DIR, "price_history.json"), "w", encoding="utf-8") as f:
             json.dump(existing_price_history, f, indent=2)
 
+        # Market-wide statistics read every page, so at most about hourly.
+        if report['imported']:
+            from app import market  # late: market imports watcherbase
+            market.refresh_after_import(PAGES_DIR, CHANGES_DIR)
+
         print(f"import_all_pages | done: {report['imported']} imported, "
               f"{report['skipped']} skipped, {len(report['failed'])} failed, "
               f"{report['rows_skipped']} rows skipped")
