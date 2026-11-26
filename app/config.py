@@ -42,6 +42,16 @@ DEFAULT_SETTINGS = {
     # restarts; None = ~/.cardwatcher_chrome_profile.
     "browser_profile_dir": None,
 
+    # Cloudflare challenges: replay a previous winning tap before alerting anyone
+    "cf_auto_tap": True,
+    "cf_auto_tap_min_solves": 11,   # winning taps on record before replaying any
+    "cf_auto_tap_lookback": 200,    # how many recent challenges to draw them from
+    "cf_auto_tap_attempts": 1,      # different solves tried before alerting you
+    "cf_auto_tap_wait_min": 5,      # s, random wait before each replayed tap
+    "cf_auto_tap_wait_max": 10,
+    "cf_alert_sound": True,         # beep on this machine when a human is needed
+    "cf_pause_after_block": 0,      # extra minutes before the next bulk download
+
     # Phone push when scraping is paused by Cloudflare (ntfy; off when empty)
     "ntfy_topic": "",
     "ntfy_server": "https://ntfy.sh",

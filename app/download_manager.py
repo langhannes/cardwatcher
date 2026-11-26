@@ -326,14 +326,31 @@ class DownloadManager:
         return {"success": True}
 
     # Auto-replay of a previous solve, tried before any human is alerted.
-    AUTO_TAP_MIN_SOLVES = 10          # need MORE than this many winning taps
-    AUTO_TAP_WAIT_RANGE = (5.0, 10.0)  # s, random, before tapping
     AUTO_TAP_VERIFY_WAIT = 15          # s for the page to clear after the tap
 
+    @staticmethod
+    def auto_tap_settings():
+        """The user's auto-solve settings, clamped to sane values."""
+        def num(key, default, lo, hi):
+            try:
+                return max(lo, min(hi, float(get_setting(key, default))))
+            except (TypeError, ValueError):
+                return default
+        wait_min = num('cf_auto_tap_wait_min', 5, 0, 120)
+        wait_max = num('cf_auto_tap_wait_max', 10, 0, 120)
+        return {
+            "enabled": bool(get_setting('cf_auto_tap', True)),
+            "min_solves": int(num('cf_auto_tap_min_solves', 11, 1, 1000)),
+            "lookback": int(num('cf_auto_tap_lookback', 200, 10, 5000)),
+            "attempts": int(num('cf_auto_tap_attempts', 1, 1, 5)),
+            "wait": (min(wait_min, wait_max), max(wait_min, wait_max)),
+        }
+
     def _try_auto_tap(self, driver):
-        """Replay a winning tap, chosen at random from the log, after a
-        random 5-10 s wait. Only once there are more than AUTO_TAP_MIN_SOLVES
-        of them: fewer is too thin a sample to trust the position.
+        """Replay winning taps, chosen at random from the log, each after a
+        random wait - up to ``attempts`` different ones. Only once there are
+        at least ``min_solves`` of them: fewer is too thin a sample to trust
+        the position.
 
         Taps are replayed relative to the checkbox widget, located afresh in
         this page, not at their old viewport position: the parked window,
@@ -343,48 +360,59 @@ class DownloadManager:
         Returns True once the challenge has cleared (the caller then never
         alerts anyone), False to fall back to a human.
         """
-        if not get_setting('cf_auto_tap', True):
+        cfg = self.auto_tap_settings()
+        if not cfg["enabled"]:
             return False
-        pool = challenge_log.winning_taps()
-        if len(pool) <= self.AUTO_TAP_MIN_SOLVES:
+        pool = challenge_log.winning_taps(cfg["lookback"])
+        if len(pool) < cfg["min_solves"]:
             challenge_log.record("auto_tried", episode=self._episode, tapped=False,
-                                 reason="%d widget-relative solves, need more than %d"
-                                        % (len(pool), self.AUTO_TAP_MIN_SOLVES))
+                                 reason="%d widget-relative solves, need at least %d"
+                                        % (len(pool), cfg["min_solves"]))
             return False
-        sol = random.choice(pool)
-        wait = random.uniform(*self.AUTO_TAP_WAIT_RANGE)
-        if not self._sleep_unless_stopped(wait):
-            return False
-        with self._driver_lock:
-            current = detect_block(driver)
-            wb = locate_challenge_widget(driver) if current == BLOCK_CHALLENGE else None
-        if current is None:
-            return True  # cleared on its own while we waited
-        if current != BLOCK_CHALLENGE:
-            return False
-        if wb is None:
-            challenge_log.record("auto_tried", episode=self._episode, tapped=False,
-                                 reason="checkbox widget not found in page")
-            return False
-        # Same offset from the widget's top-left. Not scaled: Turnstile draws
-        # a fixed-size box, and the located width may be its wrapper's.
-        x = wb["x"] + sol["rx"]
-        y = wb["y"] + sol["ry"]
-        res = self._tap(driver, "auto", x=x, y=y)
-        cleared = False
-        if res["success"]:
-            for _ in range(self.AUTO_TAP_VERIFY_WAIT):
-                if self._stop_requested:
-                    break
-                time.sleep(1)
-                with self._driver_lock:
-                    if detect_block(driver) is None:
-                        cleared = True
+        remaining = list(pool)
+        for attempt in range(1, cfg["attempts"] + 1):
+            if not remaining:
+                break
+            sol = random.choice(remaining)
+            remaining.remove(sol)
+            wait = random.uniform(*cfg["wait"])
+            if not self._sleep_unless_stopped(wait):
+                return False
+            with self._driver_lock:
+                current = detect_block(driver)
+                wb = locate_challenge_widget(driver) if current == BLOCK_CHALLENGE else None
+            if current is None:
+                return True  # cleared on its own while we waited
+            if current != BLOCK_CHALLENGE:
+                return False
+            if wb is None:
+                challenge_log.record("auto_tried", episode=self._episode, tapped=False,
+                                     attempt=attempt,
+                                     reason="checkbox widget not found in page")
+                return False
+            # Same offset from the widget's top-left. Not scaled: Turnstile draws
+            # a fixed-size box, and the located width may be its wrapper's.
+            x = wb["x"] + sol["rx"]
+            y = wb["y"] + sol["ry"]
+            res = self._tap(driver, "auto", x=x, y=y)
+            cleared = False
+            if res["success"]:
+                for _ in range(self.AUTO_TAP_VERIFY_WAIT):
+                    if self._stop_requested:
                         break
-        challenge_log.record("auto_tried", episode=self._episode, tapped=res["success"],
-                             cleared=cleared, from_episode=sol["episode"],
-                             pool=len(pool), waited=round(wait, 1))
-        return cleared
+                    time.sleep(1)
+                    with self._driver_lock:
+                        if detect_block(driver) is None:
+                            cleared = True
+                            break
+            challenge_log.record("auto_tried", episode=self._episode, tapped=res["success"],
+                                 cleared=cleared, from_episode=sol["episode"],
+                                 pool=len(pool), waited=round(wait, 1), attempt=attempt)
+            if cleared:
+                return True
+            if self._stop_requested:
+                return False
+        return False
 
     def _sleep_unless_stopped(self, secs):
         for _ in range(int(secs * 2)):
@@ -499,7 +527,8 @@ class DownloadManager:
     def _schedule_next_bulk(self):
         wait_min = get_setting('download_wait_min', 5)
         wait_max = get_setting('download_wait_max', 10)
-        self._next_bulk_time = time.time() + random.uniform(wait_min, wait_max) * 60
+        self._next_bulk_time = max(time.time() + random.uniform(wait_min, wait_max) * 60,
+                                   getattr(self, "_not_before", 0.0))
 
     def _worker_loop(self):
         driver = None
@@ -593,6 +622,9 @@ class DownloadManager:
         counter = self._dl_counter
         result = download_page_with_selenium(driver, file_name, counter)
         self._dl_counter += 1
+        if result != "invalid_session":
+            # Denominator of the challenge rate (see challenge_log.stats).
+            challenge_log.count_request()
 
         if result in (BLOCK_CHALLENGE, BLOCK_DENIED):
             result, driver = self._handle_block(result, driver, kind, page_name,
@@ -685,7 +717,8 @@ class DownloadManager:
             self._status = DownloadStatus.BLOCKED
             if block == BLOCK_CHALLENGE:
                 bring_to_front(driver)
-            _alert_sound()
+            if get_setting('cf_alert_sound', True):
+                _alert_sound()
             _push_notify(block, base)
             while True:
                 if self._stop_requested:
@@ -736,8 +769,17 @@ class DownloadManager:
             if self._status == DownloadStatus.BLOCKED:
                 self._status = DownloadStatus.RUNNING
             # Don't hammer the site right after a block: the next bulk download
-            # waits the normal rate-limit interval from now.
+            # waits the normal rate-limit interval from now, plus any extra
+            # pause the user set for after a challenge.
             self._schedule_next_bulk()
+            try:
+                extra = max(0.0, min(240.0, float(get_setting('cf_pause_after_block', 0))))
+            except (TypeError, ValueError):
+                extra = 0.0
+            # Kept apart: the scrape-in-place path reschedules again after
+            # this, and that must not shorten the pause.
+            self._next_bulk_time += extra * 60
+            self._not_before = self._next_bulk_time
 
     def _go_idle(self):
         """Reset the active-session counters and return to idle."""

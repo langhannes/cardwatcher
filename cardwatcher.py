@@ -272,6 +272,19 @@ def challenge_history():
     return jsonify(challenge_log.history(max(1, min(limit, 200))))
 
 
+@app.route('/api/download/challenge/stats', methods=['GET'])
+def challenge_stats():
+    """How often Cloudflare steps in and how the challenges were solved."""
+    from app import challenge_log
+    from app.download_manager import DownloadManager
+    days = request.args.get('days', default=30, type=int)
+    cfg = DownloadManager.auto_tap_settings()
+    data = challenge_log.stats(days=max(7, min(days, 365)), lookback=cfg["lookback"])
+    data["auto_tap"] = {"enabled": cfg["enabled"], "min_solves": cfg["min_solves"],
+                        "lookback": cfg["lookback"]}
+    return jsonify(data)
+
+
 @app.route('/api/download/challenge/shot/<name>', methods=['GET'])
 def challenge_history_shot(name):
     """A screenshot stored with a past tap."""

@@ -1,6 +1,7 @@
 """Cloudflare block handling: the whole queue pauses, nothing is re-requested
 while blocked, and a solved challenge is scraped in place."""
 import itertools
+import json
 import queue
 import time
 
@@ -249,7 +250,8 @@ WIDGET = {"x": 500.0, "y": 400.0, "w": 300.0, "h": 65.0, "via": "test"}
 
 def _seed_solve(rx, ry, n=11, episode="old", ww=300.0, wh=65.0):
     """n earlier challenges, each solved by one tap at (rx, ry) inside the
-    widget. 11 is the smallest pool auto-replay uses (needs more than 10).
+    widget. 11 is the smallest pool auto-replay uses by default
+    (cf_auto_tap_min_solves).
     The viewport position is deliberately unrelated: it mustn't matter."""
     import app.challenge_log as cl
     for i in range(n):
@@ -397,6 +399,166 @@ def test_auto_tap_can_be_turned_off(mgr, monkeypatch, _isolated_challenge_log):
     mgr.download_single_page("Card_Off")
     assert _wait(lambda: mgr.get_status()["status"] == "blocked")
     assert not drv.solved()
+
+
+def _settings(monkeypatch, **over):
+    monkeypatch.setattr(dm_module, "get_setting",
+                        lambda k, d=None: over.get(k, d))
+
+
+def test_auto_tap_min_solves_is_a_setting(mgr, monkeypatch, _isolated_challenge_log):
+    _seed_solve(21.0, 33.0, n=3)
+    drv = SolvableDriver(at=(521.0, 433.0))
+    alerts = _auto_setup(mgr, monkeypatch, drv)
+    _settings(monkeypatch, cf_auto_tap_min_solves=3, cf_auto_tap_wait_min=0,
+              cf_auto_tap_wait_max=0)
+    mgr.download_single_page("Card_Three")
+    assert _wait(lambda: "Card_Three" in mgr.get_status()["finished"])
+    assert drv.solved() and alerts == []
+
+
+def test_auto_tap_tries_several_solves_before_alerting(mgr, monkeypatch, _isolated_challenge_log):
+    _seed_solve(90.0, 33.0, n=1, episode="miss")    # replayed first, misses
+    _seed_solve(21.0, 33.0, n=1, episode="hit")
+    drv = SolvableDriver(at=(521.0, 433.0))
+    alerts = _auto_setup(mgr, monkeypatch, drv)
+    _settings(monkeypatch, cf_auto_tap_min_solves=2, cf_auto_tap_attempts=2,
+              cf_auto_tap_wait_min=0, cf_auto_tap_wait_max=0)
+    monkeypatch.setattr(dm_module.DownloadManager, "AUTO_TAP_VERIFY_WAIT", 1)
+    monkeypatch.setattr(dm_module.random, "choice",
+                        lambda pool: sorted(pool, key=lambda t: -t["rx"])[0])
+    mgr.download_single_page("Card_Twice")
+    assert _wait(lambda: "Card_Twice" in mgr.get_status()["finished"])
+    assert alerts == []
+    tries = _auto_rows(_isolated_challenge_log)
+    assert [(t["attempt"], t["cleared"]) for t in tries] == [(1, False), (2, True)]
+    assert tries[0]["from_episode"] != tries[1]["from_episode"]
+
+
+def test_auto_tap_single_attempt_by_default(mgr, monkeypatch, _isolated_challenge_log):
+    _seed_solve(90.0, 33.0, n=11)
+    drv = SolvableDriver(at=(521.0, 433.0))
+    alerts = _auto_setup(mgr, monkeypatch, drv)
+    monkeypatch.setattr(dm_module.DownloadManager, "AUTO_TAP_VERIFY_WAIT", 1)
+    mgr.download_single_page("Card_Once")
+    assert _wait(lambda: mgr.get_status()["status"] == "blocked")
+    assert len(_auto_rows(_isolated_challenge_log)) == 1 and alerts == ["Card_Once"]
+
+
+def test_alert_sound_can_be_turned_off(mgr, monkeypatch, _isolated_challenge_log):
+    beeps = []
+    drv = SolvableDriver(at=(1, 1))
+    _auto_setup(mgr, monkeypatch, drv)
+    monkeypatch.setattr(dm_module, "_alert_sound", lambda: beeps.append(1))
+    _settings(monkeypatch, cf_auto_tap=False, cf_alert_sound=False)
+    mgr.download_single_page("Card_Quiet")
+    assert _wait(lambda: mgr.get_status()["status"] == "blocked")
+    assert beeps == []
+
+
+def test_pause_after_block_delays_next_bulk(mgr, monkeypatch, _isolated_challenge_log):
+    _seed_solve(21.0, 33.0)
+    drv = SolvableDriver(at=(521.0, 433.0))
+    _auto_setup(mgr, monkeypatch, drv)
+    _settings(monkeypatch, cf_pause_after_block=30, download_wait_min=5,
+              download_wait_max=5, cf_auto_tap_wait_min=0, cf_auto_tap_wait_max=0)
+    import time as _t
+    start = _t.time()
+    mgr.download_single_page("Card_Pause")
+    assert _wait(lambda: "Card_Pause" in mgr.get_status()["finished"])
+    assert mgr._next_bulk_time - start >= 35 * 60 - 5
+
+
+def test_page_requests_are_counted(mgr, monkeypatch, _isolated_challenge_log):
+    import app.challenge_log as cl
+    monkeypatch.setattr(dm_module, "create_browser", lambda: FakeDriver())
+    monkeypatch.setattr(dm_module, "download_page_with_selenium",
+                        lambda d, name, c, **kw: "failed")
+    mgr.download_single_page("Card_Count")
+    assert _wait(lambda: "Card_Count" in mgr.get_status()["finished"])
+    assert sum(cl._read_requests().values()) == 1
+
+
+def _episode(cl, ep, ts, outcome, kind=BLOCK_CHALLENGE, taps=(), auto=None, secs=5):
+    cl.record("blocked", episode=ep, kind=kind, page="P")
+    for i, src in enumerate(taps, 1):
+        cl.record("tap", episode=ep, tap=i, ok=True, source=src)
+    if auto is not None:
+        cl.record("auto_tried", episode=ep, **auto)
+    if outcome:
+        cl.record("ended", episode=ep, outcome=outcome, secs=secs)
+    # record() stamps "now"; rewrite this episode's timestamps.
+    path = cl.log_path()
+    with open(path, encoding="utf-8") as f:
+        rows = [json.loads(l) for l in f]
+    for r in rows:
+        if r.get("episode") == ep:
+            r["ts"] = ts
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def test_stats_classify_and_rate(_isolated_challenge_log):
+    import app.challenge_log as cl
+    from datetime import datetime
+    now = datetime(2026, 11, 25, 12, 0)
+    _episode(cl, "a", "2026-11-25T08:00:00", "cleared", taps=["auto"],
+             auto={"tapped": True, "cleared": True, "pool": 12})
+    _episode(cl, "b", "2026-11-24T08:00:00", "cleared", taps=["auto", "remote", "remote"],
+             auto={"tapped": True, "cleared": False, "pool": 12}, secs=40)
+    _episode(cl, "c", "2026-11-23T08:00:00", "cleared")                  # cleared by itself
+    _episode(cl, "d", "2026-11-22T08:00:00", "stopped",
+             auto={"tapped": False, "reason": "3 widget-relative solves, need at least 11"})
+    _episode(cl, "e", "2026-11-21T08:00:00", "retried", kind="denied")
+    _episode(cl, "f", "2026-10-01T08:00:00", "cleared", taps=["remote"])  # outside 30 days
+    _episode(cl, "g", "2026-11-25T09:00:00", None)                        # still open
+    for day, n in (("2026-11-25", 40), ("2026-11-24", 60)):
+        for _ in range(n):
+            cl.count_request(datetime.fromisoformat(day + "T10:00"))
+
+    s = cl.stats(days=30, now=now)
+    assert s["outcomes"] == {"auto": 1, "phone": 1, "other": 1, "unsolved": 1,
+                             "open": 1, "denied": 1}
+    today = s["windows"][0]
+    assert (today["challenges"], today["requests"], today["per100"]) == (2, 40, 5.0)
+    week = s["windows"][1]
+    # 3 challenges on the two counted days, over 100 requests; the hard block
+    # isn't a challenge.
+    assert (week["challenges"], week["denied"], week["per100"]) == (5, 1, 3.0)
+    assert s["windows"][3]["challenges"] == 6
+    assert s["auto"]["tried"] == 2 and s["auto"]["cleared"] == 1
+    assert s["auto"]["success_rate"] == 50 and s["auto"]["skipped_pool"] == 1
+    assert s["manual"] == {"median_secs": 40, "median_taps": 2}
+    assert len(s["daily"]) == 30 and s["daily"][-1]["date"] == "2026-11-25"
+    assert s["daily"][-1]["challenges"] == 2 and s["daily"][-1]["requests"] == 40
+    assert s["daily"][0]["requests"] is None
+    assert s["last_challenge"] == "2026-11-25T09:00:00"
+    assert s["requests_since"] == "2026-11-24"
+    assert s["trend"]["comparable"] is True                 # log reaches back to October
+
+
+def test_trend_not_comparable_on_a_young_log(_isolated_challenge_log):
+    import app.challenge_log as cl
+    from datetime import datetime
+    _episode(cl, "a", "2026-11-20T08:00:00", "cleared")
+    t = cl.stats(now=datetime(2026, 11, 25, 12, 0))["trend"]
+    assert t["comparable"] is False and t["history_days"] == 6
+
+
+def test_stats_empty_log(_isolated_challenge_log):
+    import app.challenge_log as cl
+    s = cl.stats()
+    assert s["windows"][0]["challenges"] == 0 and s["last_challenge"] is None
+    assert s["pool"] == 0 and s["auto"]["success_rate"] is None
+
+
+def test_auto_tap_settings_are_clamped(monkeypatch):
+    _settings(monkeypatch, cf_auto_tap_min_solves=0, cf_auto_tap_attempts=99,
+              cf_auto_tap_wait_min=12, cf_auto_tap_wait_max=3,
+              cf_auto_tap_lookback="junk")
+    cfg = DownloadManager.auto_tap_settings()
+    assert cfg["min_solves"] == 1 and cfg["attempts"] == 5
+    assert cfg["wait"] == (3, 12) and cfg["lookback"] == 200
 
 
 def test_remote_tap_logs_offset_inside_widget(mgr, monkeypatch, _isolated_challenge_log):
