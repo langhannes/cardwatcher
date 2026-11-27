@@ -361,6 +361,17 @@ html.dark .cf-stats { --cf-bar: #6ea8fe; --cf-grid: #333a42; --cf-ink: #e3e6ea; 
 
 	<div class="setting-row">
 		<div class="setting-info">
+			<div class="setting-label">Give It a Chance to Clear Itself</div>
+			<div class="setting-description">Cloudflare often passes the check without a click. After the page loads, wait this long for that before treating it as a challenge. A challenge solved within this time (by itself or by you) isn't logged.</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end">
+			<input type="number" class="form-control form-control-sm" name="cf_auto_clear_wait" value="{{ settings.cf_auto_clear_wait }}" min="0" max="120" style="width: 70px;">
+			<span>sec</span>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
 			<div class="setting-label">Wait Before Each Auto Tap</div>
 			<div class="setting-description">Random pause before clicking, like a person reading the page (seconds)</div>
 		</div>
@@ -693,6 +704,7 @@ function saveSettings() {
 		cf_auto_tap_min_solves: intIn('cf_auto_tap_min_solves', 11, 1, 1000),
 		cf_auto_tap_lookback: intIn('cf_auto_tap_lookback', 200, 10, 5000),
 		cf_auto_tap_attempts: intIn('cf_auto_tap_attempts', 1, 1, 5),
+		cf_auto_clear_wait: intIn('cf_auto_clear_wait', 10, 0, 120),
 		cf_auto_tap_wait_min: intIn('cf_auto_tap_wait_min', 5, 0, 120),
 		cf_auto_tap_wait_max: intIn('cf_auto_tap_wait_max', 10, 0, 120),
 		cf_pause_after_block: intIn('cf_pause_after_block', 0, 0, 240),

@@ -384,10 +384,44 @@ def test_auto_tap_skipped_when_widget_not_found(mgr, monkeypatch, _isolated_chal
     _seed_solve(21.0, 33.0)
     drv = SolvableDriver(at=(521.0, 433.0))
     alerts = _auto_setup(mgr, monkeypatch, drv, widget=None)
+    monkeypatch.setattr(dm_module.DownloadManager, "WIDGET_WAIT", 1)
     mgr.download_single_page("Card_NoWidget")
     assert _wait(lambda: mgr.get_status()["status"] == "blocked")
     assert not drv.solved() and alerts == ["Card_NoWidget"]   # never clicked blind
     assert "widget not found" in _auto_rows(_isolated_challenge_log)[-1]["reason"]
+
+
+def test_auto_tap_waits_for_a_slow_widget(mgr, monkeypatch, _isolated_challenge_log):
+    # The interstitial draws its checkbox late: keep looking instead of
+    # alerting on the first miss.
+    _seed_solve(21.0, 33.0)
+    drv = SolvableDriver(at=(521.0, 433.0))
+    alerts = _auto_setup(mgr, monkeypatch, drv)
+    looks = []
+
+    def late_widget(d):
+        looks.append(1)
+        return dict(WIDGET) if len(looks) >= 3 else None
+    monkeypatch.setattr(dm_module, "locate_challenge_widget", late_widget)
+    mgr.download_single_page("Card_Slow")
+    assert _wait(lambda: "Card_Slow" in mgr.get_status()["finished"])
+    assert drv.solved() and alerts == [] and len(looks) >= 3
+
+
+def test_auto_clear_wait_setting(monkeypatch):
+    import app.selenium_downloader as sd
+    vals = {}
+    monkeypatch.setattr(sd, "get_setting", lambda k, d=None: vals.get(k, d))
+    assert sd.auto_clear_wait() == 10.0                 # default
+    vals["cf_auto_clear_wait"] = 25
+    assert sd.auto_clear_wait() == 25.0
+    vals["cf_auto_clear_wait"] = 999
+    assert sd.auto_clear_wait() == 120.0
+    vals["cf_auto_clear_wait"] = "x"
+    assert sd.auto_clear_wait() == 10.0
+    vals["page_load_timeout"] = 5                       # independent of this
+    vals["cf_auto_clear_wait"] = 0
+    assert sd.auto_clear_wait() == 0.0
 
 
 def test_auto_tap_can_be_turned_off(mgr, monkeypatch, _isolated_challenge_log):

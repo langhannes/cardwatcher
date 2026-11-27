@@ -327,6 +327,7 @@ class DownloadManager:
 
     # Auto-replay of a previous solve, tried before any human is alerted.
     AUTO_TAP_VERIFY_WAIT = 15          # s for the page to clear after the tap
+    WIDGET_WAIT = 15                   # s to keep looking for a slow-drawing checkbox
 
     @staticmethod
     def auto_tap_settings():
@@ -345,6 +346,20 @@ class DownloadManager:
             "attempts": int(num('cf_auto_tap_attempts', 1, 1, 5)),
             "wait": (min(wait_min, wait_max), max(wait_min, wait_max)),
         }
+
+    def _await_widget(self, driver):
+        """(block kind, widget box). The interstitial is often slow to draw
+        its checkbox, so while it's still a challenge with no widget yet, keep
+        looking for up to WIDGET_WAIT seconds rather than giving up at once."""
+        deadline = time.time() + self.WIDGET_WAIT
+        while True:
+            with self._driver_lock:
+                current = detect_block(driver)
+                wb = locate_challenge_widget(driver) if current == BLOCK_CHALLENGE else None
+            if (current != BLOCK_CHALLENGE or wb is not None
+                    or time.time() >= deadline or self._stop_requested):
+                return current, wb
+            time.sleep(1)
 
     def _try_auto_tap(self, driver):
         """Replay winning taps, chosen at random from the log, each after a
@@ -378,9 +393,7 @@ class DownloadManager:
             wait = random.uniform(*cfg["wait"])
             if not self._sleep_unless_stopped(wait):
                 return False
-            with self._driver_lock:
-                current = detect_block(driver)
-                wb = locate_challenge_widget(driver) if current == BLOCK_CHALLENGE else None
+            current, wb = self._await_widget(driver)
             if current is None:
                 return True  # cleared on its own while we waited
             if current != BLOCK_CHALLENGE:

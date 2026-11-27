@@ -319,6 +319,16 @@ def locate_challenge_widget(driver):
     return r
 
 
+def auto_clear_wait():
+    """Seconds a fresh challenge gets to pass on its own before it counts as
+    a block (setting cf_auto_clear_wait, 0-120). Deliberately not
+    page_load_timeout, which also bounds the wait for the listings table."""
+    try:
+        return max(0.0, min(120.0, float(get_setting('cf_auto_clear_wait', 10))))
+    except (TypeError, ValueError):
+        return 10.0
+
+
 def wait_for_auto_clear(driver, timeout):
     """Give a challenge `timeout` seconds to clear on its own (Cloudflare's
     non-interactive check often does). Polls the DOM only. Returns the block
@@ -404,7 +414,7 @@ def download_page_with_selenium(driver, page_name, counter, on_status=None):
         # Check for Cloudflare. Only the DOM is read from here on: no reload,
         # no retry — a blocked client that keeps requesting digs itself deeper.
         print("Checking for Cloudflare challenge...")
-        block = wait_for_auto_clear(driver, get_setting('page_load_timeout', 30))
+        block = wait_for_auto_clear(driver, auto_clear_wait())
         if block:
             print(f"[BLOCKED] Cloudflare {block} - pausing")
             return block
