@@ -200,6 +200,25 @@ def park_window(driver):
         pass
 
 
+def unminimize(driver):
+    """If the user minimized the browser, restore it (and park it off-screen
+    again when that setting is on). Minimized, Chrome stops drawing the page
+    and throttles its scripts: Cloudflare's check stalls, and every call that
+    waits for a frame (screenshots) hangs until the window comes back.
+    Returns True if the window had to be restored."""
+    try:
+        win = driver.execute_cdp_cmd('Browser.getWindowForTarget', {})
+        if (win.get('bounds') or {}).get('windowState') != 'minimized':
+            return False
+        driver.execute_cdp_cmd('Browser.setWindowBounds', {
+            'windowId': win['windowId'], 'bounds': {'windowState': 'normal'}})
+        park_window(driver)
+        print("[INFO] Browser was minimized - restored it (minimized, Cloudflare stalls)")
+        return True
+    except Exception:
+        return False
+
+
 def bring_to_front(driver):
     """Show the window on-screen and focused so the user can solve a check."""
     try:
@@ -402,6 +421,8 @@ def download_page_with_selenium(driver, page_name, counter, on_status=None):
         print(f"Downloading: {page_name}")
         print(f"URL: {page_link}")
         print(f"{'='*60}")
+
+        unminimize(driver)
 
         # Navigate to the page
         driver.get(page_link)

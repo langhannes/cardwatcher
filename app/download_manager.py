@@ -30,6 +30,7 @@ from app.selenium_downloader import (
     locate_challenge_widget,
     bring_to_front,
     park_window,
+    unminimize,
     BLOCK_CHALLENGE,
     BLOCK_DENIED,
 )
@@ -280,6 +281,8 @@ class DownloadManager:
         tap_no = self._episode_taps
         entry = {"episode": episode, "tap": tap_no, "source": source}
         shot = None
+        steps = {}          # s per browser call: shows which one stalls, if any
+        t0 = time.time()
         with self._driver_lock:
             try:
                 w, h = driver.execute_script(
@@ -294,7 +297,10 @@ class DownloadManager:
                 # relative to it: viewport coordinates change with window
                 # size and display scaling, the offset inside the widget
                 # doesn't.
+                steps["size"] = round(time.time() - t0, 1)
+                t = time.time()
                 wb = locate_challenge_widget(driver)
+                steps["widget"] = round(time.time() - t, 1)
                 if wb:
                     entry.update(wx=round(wb["x"], 1), wy=round(wb["y"], 1),
                                  ww=round(wb["w"], 1), wh=round(wb["h"], 1),
@@ -302,12 +308,15 @@ class DownloadManager:
                                  rx=round(x - wb["x"], 1), ry=round(y - wb["y"], 1))
                 # What the page showed when the tap landed (the phone's
                 # screenshot may be a few seconds older).
+                t = time.time()
                 try:
                     import base64
                     shot = base64.b64decode(driver.execute_cdp_cmd(
                         'Page.captureScreenshot', {'format': 'jpeg', 'quality': 70})['data'])
                 except Exception:
                     shot = None
+                steps["screenshot"] = round(time.time() - t, 1)
+                t = time.time()
                 base = {'x': x, 'y': y}
                 driver.execute_cdp_cmd('Input.dispatchMouseEvent',
                                        dict(base, type='mouseMoved'))
@@ -315,15 +324,18 @@ class DownloadManager:
                                        dict(base, type='mousePressed', button='left', clickCount=1))
                 driver.execute_cdp_cmd('Input.dispatchMouseEvent',
                                        dict(base, type='mouseReleased', button='left', clickCount=1))
+                steps["press"] = round(time.time() - t, 1)
             except Exception as e:
-                challenge_log.record("tap", ok=False, err=str(e),
+                secs = round(time.time() - t0, 1)
+                challenge_log.record("tap", ok=False, err=str(e), secs=secs, steps=steps,
                                      screenshot=challenge_log.save_screenshot(episode, tap_no, shot),
                                      **entry)
-                return {"success": False, "message": str(e)}
-        challenge_log.record("tap", ok=True,
+                return {"success": False, "message": str(e), "secs": secs}
+        secs = round(time.time() - t0, 1)
+        challenge_log.record("tap", ok=True, secs=secs, steps=steps,
                              screenshot=challenge_log.save_screenshot(episode, tap_no, shot),
                              **entry)
-        return {"success": True}
+        return {"success": True, "secs": secs}
 
     # Auto-replay of a previous solve, tried before any human is alerted.
     AUTO_TAP_VERIFY_WAIT = 15          # s for the page to clear after the tap
@@ -343,7 +355,7 @@ class DownloadManager:
             "enabled": bool(get_setting('cf_auto_tap', True)),
             "min_solves": int(num('cf_auto_tap_min_solves', 11, 1, 1000)),
             "lookback": int(num('cf_auto_tap_lookback', 200, 10, 5000)),
-            "attempts": int(num('cf_auto_tap_attempts', 1, 1, 5)),
+            "attempts": int(num('cf_auto_tap_attempts', 2, 1, 5)),
             "wait": (min(wait_min, wait_max), max(wait_min, wait_max)),
         }
 
@@ -390,6 +402,9 @@ class DownloadManager:
                 break
             sol = random.choice(remaining)
             remaining.remove(sol)
+            # Before the wait, so the page gets that time to draw again.
+            with self._driver_lock:
+                restored = unminimize(driver)
             wait = random.uniform(*cfg["wait"])
             if not self._sleep_unless_stopped(wait):
                 return False
@@ -420,7 +435,9 @@ class DownloadManager:
                             break
             challenge_log.record("auto_tried", episode=self._episode, tapped=res["success"],
                                  cleared=cleared, from_episode=sol["episode"],
-                                 pool=len(pool), waited=round(wait, 1), attempt=attempt)
+                                 pool=len(pool), waited=round(wait, 1), attempt=attempt,
+                                 restored_window=restored,
+                                 tap_secs=res.get("secs"))
             if cleared:
                 return True
             if self._stop_requested:

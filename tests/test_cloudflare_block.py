@@ -469,14 +469,51 @@ def test_auto_tap_tries_several_solves_before_alerting(mgr, monkeypatch, _isolat
     assert tries[0]["from_episode"] != tries[1]["from_episode"]
 
 
-def test_auto_tap_single_attempt_by_default(mgr, monkeypatch, _isolated_challenge_log):
+def test_auto_tap_two_attempts_by_default(mgr, monkeypatch, _isolated_challenge_log):
     _seed_solve(90.0, 33.0, n=11)
     drv = SolvableDriver(at=(521.0, 433.0))
     alerts = _auto_setup(mgr, monkeypatch, drv)
     monkeypatch.setattr(dm_module.DownloadManager, "AUTO_TAP_VERIFY_WAIT", 1)
-    mgr.download_single_page("Card_Once")
+    mgr.download_single_page("Card_Twice")
     assert _wait(lambda: mgr.get_status()["status"] == "blocked")
-    assert len(_auto_rows(_isolated_challenge_log)) == 1 and alerts == ["Card_Once"]
+    tries = _auto_rows(_isolated_challenge_log)
+    assert len(tries) == 2 and alerts == ["Card_Twice"]
+    assert all(t["tap_secs"] is not None for t in tries)
+
+
+def test_minimized_browser_is_restored_before_auto_tap(mgr, monkeypatch, _isolated_challenge_log):
+    _seed_solve(21.0, 33.0)
+    drv = SolvableDriver(at=(521.0, 433.0))
+    _auto_setup(mgr, monkeypatch, drv)
+    calls = []
+    monkeypatch.setattr(dm_module, "unminimize", lambda d: calls.append(d) or True)
+    mgr.download_single_page("Card_Min")
+    assert _wait(lambda: "Card_Min" in mgr.get_status()["finished"])
+    assert calls == [drv]
+    assert _auto_rows(_isolated_challenge_log)[-1]["restored_window"] is True
+
+
+def test_unminimize_restores_and_parks(monkeypatch):
+    import app.selenium_downloader as sd
+
+    class Win:
+        def __init__(self, state):
+            self.state, self.cmds = state, []
+
+        def execute_cdp_cmd(self, cmd, params):
+            self.cmds.append((cmd, params))
+            if cmd == 'Browser.getWindowForTarget':
+                return {'windowId': 7, 'bounds': {'windowState': self.state}}
+            return {}
+    parked = []
+    monkeypatch.setattr(sd, "park_window", lambda d: parked.append(d))
+    w = Win('minimized')
+    assert sd.unminimize(w) is True
+    assert ('Browser.setWindowBounds',
+            {'windowId': 7, 'bounds': {'windowState': 'normal'}}) in w.cmds
+    assert parked == [w]
+    n = Win('normal')
+    assert sd.unminimize(n) is False and len(n.cmds) == 1 and parked == [w]
 
 
 def test_alert_sound_can_be_turned_off(mgr, monkeypatch, _isolated_challenge_log):
