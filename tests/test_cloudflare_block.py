@@ -755,6 +755,7 @@ def nav(monkeypatch):
     monkeypatch.setattr(sd, "wait_for_auto_clear", lambda d, t: None)
     monkeypatch.setattr(sd, "_count_request", lambda: None)
     monkeypatch.setattr(sd, "_block_on_hop", False)
+    vals["navigate_via"] = "search"            # each test sets its own mode
     return sd, vals
 
 
@@ -881,3 +882,60 @@ def test_search_uses_display_name_when_known(nav, tmp_path, monkeypatch):
     d = NavDriver(start=sd.HOME_URL)
     sd.open_card(d, CARD, q)
     assert d.visits == [("follow", sd.search_url(CARD, q)), ("follow", CARD)]
+
+
+def test_game_mode_off_site_starts_at_game_page_then_card(nav):
+    sd, vals = nav
+    vals["navigate_via"] = "game"
+    d = NavDriver()
+    assert sd.open_card(d, CARD) is None
+    assert d.visits == [("get", "https://www.cardmarket.com/en/OnePiece"), ("follow", CARD)]
+
+
+def test_game_mode_same_game_goes_straight_to_card(nav):
+    sd, vals = nav
+    vals["navigate_via"] = "game"
+    d = NavDriver(start="https://www.cardmarket.com/en/OnePiece/Products/Singles/A/B")
+    sd.open_card(d, CARD)
+    assert d.visits == [("follow", CARD)]
+
+
+def test_game_mode_other_game_hops_via_its_start_page(nav):
+    sd, vals = nav
+    vals["navigate_via"] = "game"
+    d = NavDriver(start="https://www.cardmarket.com/en/Pokemon/Products/Singles/A/B")
+    sd.open_card(d, CARD)
+    assert d.visits == [("follow", "https://www.cardmarket.com/en/OnePiece"), ("follow", CARD)]
+
+
+def test_game_is_the_default_mode(monkeypatch):
+    import app.selenium_downloader as sd
+    from app.config import DEFAULT_SETTINGS
+    assert DEFAULT_SETTINGS["navigate_via"] == "game"
+    assert sd.game_url(CARD) == "https://www.cardmarket.com/en/OnePiece"
+
+
+def test_session_groups_cards_by_game(mgr, monkeypatch, tmp_path):
+    import os
+    pages = tmp_path / "pages"
+    pages.mkdir()
+    names = ["Pokemon_P_S_A_a", "OnePiece_P_S_B_b", "Pokemon_P_S_A_c",
+             "OnePiece_P_S_B_d", "Pokemon_P_S_A_e", "OnePiece_P_S_B_f"]
+    for i, n in enumerate(names):
+        f = pages / (n + ".json")
+        f.write_text("{}")
+        os.utime(f, (1000 + i, 1000 + i))
+    monkeypatch.setattr(dm_module, "PAGES_DIR", str(pages))
+    monkeypatch.setattr(dm_module, "get_already_downloaded", lambda: set())
+    got = []
+    monkeypatch.setattr(dm_module, "download_page_with_selenium",
+                        lambda d, name, c, **kw: got.append(name) or "success")
+    vals = {"session_gap_min": 0, "session_gap_max": 0}
+    monkeypatch.setattr(dm_module, "get_setting", lambda k, d=None: vals.get(k, d))
+    monkeypatch.setattr(dm_module, "set_setting", lambda k, v: None)
+    assert mgr.start_session(2)["success"] is True
+    assert _wait(lambda: len(got) == 3)
+    time_sleep(0.2)
+    # oldest half (a, b, c), then one game after the other
+    assert got == ["Pokemon_P_S_A_a.json", "Pokemon_P_S_A_c.json", "OnePiece_P_S_B_b.json"]
+

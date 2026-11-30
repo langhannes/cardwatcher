@@ -523,15 +523,24 @@ class DownloadManager:
         self._session_active = share > 1
         if self._session_active:  # a session starts right away, not after a long wait
             self._next_bulk_time = max(time.time(), getattr(self, "_not_before", 0.0))
-        queued = 0
+        picked = []
         for page, _mtime in page_files:
-            if limit is not None and queued >= limit:
+            if limit is not None and len(picked) >= limit:
                 break
             if page[:-5] in already_downloaded:
                 self._skipped_pages += 1
             else:
-                self._queue.put((self.PRIORITY_BULK, next(self._seq), "bulk", page))
-                queued += 1
+                picked.append(page)
+        if self._session_active:
+            # One game after another (oldest first within each), so the
+            # browser switches game - an extra page view - as rarely as it can.
+            first = {}
+            for i, page in enumerate(picked):
+                first.setdefault(page.split('_', 1)[0], i)
+            picked.sort(key=lambda pg: first[pg.split('_', 1)[0]])
+        for page in picked:
+            self._queue.put((self.PRIORITY_BULK, next(self._seq), "bulk", page))
+        queued = len(picked)
         if queued > 0:
             self._full_refresh_active = True
         else:

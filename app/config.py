@@ -43,7 +43,9 @@ DEFAULT_SETTINGS = {
     # way a click would, instead of opening its URL directly: CardMarket
     # rate-limits direct visits ("please login and retry", HTTP 429).
     "navigate_in_site": True,
-    "navigate_via": "search",       # "search": the card's search results; "set": its set page
+    # "game": from the game's pages, as if picked from the search suggestions;
+    # "search": from its search results; "set": from its set page
+    "navigate_via": "game",
 
     # Download settings
     "download_wait_min": 5,       # Minimum wait between downloads (minutes)

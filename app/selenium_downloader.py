@@ -520,25 +520,51 @@ def _hop(driver, url):
     return block
 
 
+def game_url(url):
+    """The game's start page, cardmarket.com/en/<Game>, for a card URL."""
+    rest = url[len(_SITE):].split('/') if url.startswith(_SITE) else []
+    return f"{_SITE}{rest[0]}/{rest[1]}" if len(rest) >= 2 else HOME_URL.rstrip('/')
+
+
+def _game_of(url):
+    rest = (url or "")[len(_SITE):].split('/') if (url or "").startswith(_SITE) else []
+    return rest[1] if len(rest) >= 2 else None
+
+
 def open_card(driver, url, query=None):
     """Get the browser onto a card's page. With navigate_in_site on, as a
-    person browsing would: the homepage when not on CardMarket yet (the one
-    direct visit), then - per navigate_via - a search for the card
-    ("search", default) or its set page when coming from another set
-    ("set"), then the card itself, each opened from the page before.
+    person browsing would. Per navigate_via:
+
+    * "game" (default): on the game's pages, each card is opened as if
+      picked from the header search's suggestions - the game's start page
+      when not on CardMarket yet (the one direct visit) or when coming from
+      another game, then the card, from whatever page of that game is open.
+    * "search": the homepage first, then a search for the card's display
+      name in its game, then the card from the results.
+    * "set": the homepage first, then the card's set page when coming from
+      another set, then the card.
+
     Returns a block kind if a page on the way was blocked, else None (the
     card is loading)."""
     if not get_setting('navigate_in_site', True):
         driver.get(url)
         return None
+    mode = get_setting('navigate_via', 'game')
     cur = driver.current_url or ""
+    if mode == 'game':
+        if _game_of(cur) != _game_of(url):
+            block = _hop(driver, game_url(url))   # direct only if off-site
+            if block:
+                return block
+        _follow(driver, url)
+        return None
     if not cur.startswith(_SITE):
         block = _hop(driver, HOME_URL)
         if block:
             return block
         cur = driver.current_url or ""
     via = None
-    if get_setting('navigate_via', 'search') == 'search':
+    if mode == 'search':
         via = search_url(url, query)
     if via is None:                              # set page (or no search words)
         parent = parent_url(url)

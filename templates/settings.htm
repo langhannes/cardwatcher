@@ -283,11 +283,12 @@ html.dark .cf-stats { --cf-bar: #6ea8fe; --cf-grid: #333a42; --cf-ink: #e3e6ea; 
 	<div class="setting-row">
 		<div class="setting-info">
 			<div class="setting-label">Open Cards From CardMarket Pages</div>
-			<div class="setting-description">Reach each card the way a click would - from the card's search results or its set page - instead of opening its link directly. CardMarket rate-limits direct visits ("please login and retry"). Applies to every download, not only sessions.</div>
+			<div class="setting-description">Reach each card the way a click would instead of opening its link directly: from the game's pages as if picked from the search suggestions (one request per card), from its search results, or from its set page. CardMarket rate-limits direct visits ("please login and retry"). Applies to every download, not only sessions.</div>
 		</div>
 		<div class="setting-control d-flex align-items-center gap-2 justify-content-end">
 			<select class="form-select form-select-sm" name="navigate_via" style="width: auto;">
-				<option value="search" {% if settings.navigate_via != 'set' %}selected{% endif %}>via search</option>
+				<option value="game" {% if settings.navigate_via not in ('search', 'set') %}selected{% endif %}>via game page</option>
+				<option value="search" {% if settings.navigate_via == 'search' %}selected{% endif %}>via search</option>
 				<option value="set" {% if settings.navigate_via == 'set' %}selected{% endif %}>via set page</option>
 			</select>
 			<div class="form-check form-switch">
