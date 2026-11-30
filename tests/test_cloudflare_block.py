@@ -9,7 +9,7 @@ import pytest
 
 import app.download_manager as dm_module
 from app.download_manager import DownloadManager, DownloadStatus
-from app.selenium_downloader import BLOCK_CHALLENGE, BLOCK_DENIED
+from app.selenium_downloader import BLOCK_CHALLENGE, BLOCK_DENIED, BLOCK_LOGIN
 
 
 @pytest.fixture
@@ -47,8 +47,11 @@ def _wait(pred, timeout=5):
 
 def test_challenge_pauses_queue_and_scrapes_in_place(mgr, monkeypatch):
     navigations = []
+    # Only Card_A is challenged: were Card_B too, it could already be blocked
+    # by the time the final block_kind check runs.
     monkeypatch.setattr(dm_module, "download_page_with_selenium",
-                        lambda d, name, c, **kw: navigations.append(name) or BLOCK_CHALLENGE)
+                        lambda d, name, c, **kw: navigations.append(name) or (
+                            BLOCK_CHALLENGE if name == "Card_A.json" else "success"))
     solved = {"v": False}
     monkeypatch.setattr(dm_module, "detect_block",
                         lambda d: None if solved["v"] else BLOCK_CHALLENGE)
@@ -89,6 +92,62 @@ def test_denied_waits_for_resume_then_retries_once(mgr, monkeypatch):
     assert mgr.resume()["success"] is True
     assert _wait(lambda: "Card_D" in mgr.get_status()["finished"])
     assert len(calls) == 2
+
+
+def test_login_wall_pauses_pushes_and_retries_once_on_resume(mgr, monkeypatch):
+    calls, pushes = [], []
+
+    def fake_download(d, name, c, **kw):
+        calls.append(name)
+        return BLOCK_LOGIN if len(calls) == 1 else "success"
+
+    monkeypatch.setattr(dm_module, "download_page_with_selenium", fake_download)
+    monkeypatch.setattr(dm_module, "detect_block", lambda d: BLOCK_LOGIN)
+    monkeypatch.setattr(dm_module, "_push_notify", lambda block, page: pushes.append((block, page)))
+
+    mgr.download_single_page("Card_L")
+    mgr.download_single_page("Card_L2")
+    assert _wait(lambda: mgr.get_status()["status"] == "blocked")
+    assert mgr.get_status()["block_kind"] == BLOCK_LOGIN
+    time_sleep(0.2)
+    assert calls == ["Card_L.json"]               # queue held, nothing retried
+    assert pushes == [(BLOCK_LOGIN, "Card_L")]
+    assert mgr.resume()["success"] is True
+    assert _wait(lambda: "Card_L" in mgr.get_status()["finished"])
+
+
+@pytest.mark.parametrize("text", [
+    "Please login and retry",
+    "<body><p>Please   log in\n and retry.</p></body>",
+    "Bitte einloggen und erneut versuchen",
+])
+def test_detect_block_recognises_login_wall(text):
+    import app.selenium_downloader as sd
+
+    class Page:
+        title = "Cardmarket"
+        page_source = "<html>%s</html>" % text
+
+        def find_elements(self, *a):
+            return []
+    assert sd.detect_block(Page()) == BLOCK_LOGIN
+
+
+def test_detect_block_ignores_real_product_page():
+    import app.selenium_downloader as sd
+
+    class Page:
+        title = "Charizard | Cardmarket"
+        page_source = "<html>Please login and retry</html>"
+
+        def find_elements(self, *a):
+            return [object()]                   # listings table present
+    assert sd.detect_block(Page()) is None
+
+
+def test_login_wall_counts_as_hard_block_in_stats():
+    import app.challenge_log as cl
+    assert cl.classify({"kind": "login"}) == "denied"
 
 
 def test_stop_while_blocked_drops_everything(mgr, monkeypatch):

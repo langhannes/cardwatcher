@@ -239,13 +239,21 @@ _DENIED_TITLES = ("access denied", "error 1015", "error 1020", "you are being ra
 
 BLOCK_CHALLENGE = "challenge"
 BLOCK_DENIED = "denied"
+# CardMarket's own refusal: a near-blank page saying "please login and retry"
+# instead of the product, for a logged-out visitor it doesn't trust. Like a
+# hard block there is nothing to solve, and every further request looks worse.
+BLOCK_LOGIN = "login"
+BLOCK_KINDS = (BLOCK_CHALLENGE, BLOCK_DENIED, BLOCK_LOGIN)
+_LOGIN_WALL_TEXT = ("please login and retry", "please log in and retry",
+                    "bitte einloggen und erneut versuchen",
+                    "bitte melde dich an und versuche es erneut")
 
 
 def detect_block(driver):
     """What Cloudflare is showing instead of the page, from the DOM only.
 
-    Returns None (real page / nothing blocking), BLOCK_CHALLENGE or
-    BLOCK_DENIED. Never navigates or reloads — while blocked, every extra
+    Returns None (real page / nothing blocking), BLOCK_CHALLENGE,
+    BLOCK_DENIED or BLOCK_LOGIN. Never navigates or reloads — while blocked, every extra
     request counts against us.
     """
     try:
@@ -261,6 +269,8 @@ def detect_block(driver):
             return BLOCK_CHALLENGE
         if "cf-error-details" in src and ("1015" in src or "1020" in src):
             return BLOCK_DENIED
+        if any(t in " ".join(src.split()) for t in _LOGIN_WALL_TEXT):
+            return BLOCK_LOGIN
         return None
     except Exception:
         return None
@@ -680,9 +690,8 @@ def download_all_pages(max_pages=None):
 
             result = download_page_with_selenium(driver, page_name, counter)
 
-            if result == BLOCK_DENIED:
-                print("\n[BLOCKED] Cloudflare denied access / rate limited - stopping."
-                      " Try again later.")
+            if result in (BLOCK_DENIED, BLOCK_LOGIN):
+                print("\n[BLOCKED] Access refused (%s) - stopping. Try again later." % result)
                 break
             if result == BLOCK_CHALLENGE:
                 # Pause everything until a human clears it; no reloads meanwhile.

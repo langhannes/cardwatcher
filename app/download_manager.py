@@ -33,6 +33,8 @@ from app.selenium_downloader import (
     unminimize,
     BLOCK_CHALLENGE,
     BLOCK_DENIED,
+    BLOCK_LOGIN,
+    BLOCK_KINDS,
 )
 from app.watcherbase import watcherbase
 from app.config import PAGES_DIR, get_setting, set_setting
@@ -656,7 +658,7 @@ class DownloadManager:
             # Denominator of the challenge rate (see challenge_log.stats).
             challenge_log.count_request()
 
-        if result in (BLOCK_CHALLENGE, BLOCK_DENIED):
+        if result in BLOCK_KINDS:
             result, driver = self._handle_block(result, driver, kind, page_name,
                                                 file_name, counter)
             if result is None:
@@ -776,7 +778,7 @@ class DownloadManager:
                     return scrape_loaded_page(driver, file_name, counter), driver
                 if self._resume_requested:
                     self._resume_requested = False
-                    if current == BLOCK_DENIED:
+                    if current in (BLOCK_DENIED, BLOCK_LOGIN):
                         # One more attempt, at the head of the line.
                         outcome = "retried"
                         self._queue.put((prio, next(self._seq), kind, page_name))
@@ -860,6 +862,10 @@ def _push_notify(block, page):
     if block == BLOCK_CHALLENGE:
         title = "CardWatcher: Cloudflare check"
         body = f"Scraping paused at {page}. Open the app and tap 'Solve here'."
+    elif block == BLOCK_LOGIN:
+        title = "CardWatcher: CardMarket wants a login"
+        body = (f"CardMarket answered 'please login and retry' (at {page}). "
+                "Scraping paused until you press Retry in the app.")
     else:
         title = "CardWatcher: access denied"
         body = f"Cloudflare is refusing access (at {page}). Scraping paused."

@@ -86,9 +86,11 @@
 		if (notifiedFor === data.blocked_since) return;
 		notifiedFor = data.blocked_since;
 		if (!window.Notification || Notification.permission !== 'granted') return;
-		const denied = data.block_kind === 'denied';
+		const denied = data.block_kind === 'denied' || data.block_kind === 'login';
 		const n = new Notification('CardWatcher: scraping paused', {
-			body: denied
+			body: data.block_kind === 'login'
+				? "CardMarket answered 'please login and retry'. Wait a while, then Retry."
+				: denied
 				? 'CardMarket/Cloudflare is refusing access. Wait a while, then Resume.'
 				: 'Cloudflare wants a human check. Tick the box in the Chrome window.',
 			tag: 'cardwatcher-cloudflare',
@@ -241,9 +243,13 @@
 			flashTitle(false);
 			return;
 		}
-		const denied = data.block_kind === 'denied';
+		const denied = data.block_kind === 'denied' || data.block_kind === 'login';
 		const page = data.current_page ? ' (at ' + data.current_page + ')' : '';
-		document.getElementById('cfAlertMsg').textContent = denied
+		document.getElementById('cfAlertMsg').textContent = data.block_kind === 'login'
+			? "⛔ CardMarket answered 'please login and retry'" + page +
+			  '. All scraping is paused for ' + fmtAgo(data.blocked_since) +
+			  '. Give it time (an hour or more), then press Retry.'
+			: denied
 			? '⛔ Cloudflare is denying access / rate limiting' + page +
 			  '. All scraping is paused for ' + fmtAgo(data.blocked_since) +
 			  '. Give it time (an hour or more), then press Retry.'

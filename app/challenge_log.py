@@ -187,7 +187,7 @@ def classify(e):
     * ``unsolved`` - stopped, browser closed, retried or errored
     * ``open``     - no end logged: still running, or the app died
     """
-    if e.get("kind") == "denied":
+    if e.get("kind") in ("denied", "login"):
         return "denied"
     if any(t.get("cleared") for t in e.get("auto_tries", [])):
         return "auto"
