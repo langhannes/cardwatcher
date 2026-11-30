@@ -65,6 +65,37 @@
 	border-bottom: 1px solid #eee;
 }
 .section-head h3 { margin: 0; padding: 0; border: none; }
+.setting-control { min-width: 200px; }
+.setting-control select { min-width: 150px; }
+/* Cloudflare statistics */
+.cf-stats { --cf-bar: #2f6fdf; --cf-grid: #e9ecef; --cf-ink: #333; --cf-muted: #6c757d; --cf-tile: #f8f9fa;
+	padding: 4px 0 16px; border-bottom: 1px solid #f0f0f0; margin-bottom: 4px; color: var(--cf-ink); }
+html.dark .cf-stats { --cf-bar: #6ea8fe; --cf-grid: #333a42; --cf-ink: #e3e6ea; --cf-muted: #9aa3ad; --cf-tile: #262c33;
+	border-color: #333a42; }
+.cf-muted { color: var(--cf-muted); font-size: 0.85em; }
+.cf-head { display: flex; flex-wrap: wrap; gap: 6px 24px; margin-bottom: 12px; font-size: 0.9em; }
+.cf-trend { margin-bottom: 14px; font-size: 0.95em; }
+.cf-trend strong.up { color: #b02a37; } html.dark .cf-trend strong.up { color: #ea868f; }
+.cf-trend strong.down { color: #146c43; } html.dark .cf-trend strong.down { color: #75b798; }
+.cf-table { width: 100%; font-size: 0.9em; margin-bottom: 16px; border-collapse: collapse; }
+.cf-table th { color: var(--cf-muted); font-weight: 500; text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--cf-grid); }
+.cf-table th:first-child, .cf-table td:first-child { text-align: left; }
+.cf-table td { text-align: right; padding: 4px 8px; font-variant-numeric: tabular-nums; }
+.cf-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 16px; }
+.cf-tile { background: var(--cf-tile); border-radius: 6px; padding: 8px 10px; }
+.cf-tile .v { font-size: 1.4em; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cf-tile .k { font-size: 0.8em; color: var(--cf-muted); }
+.cf-chart-wrap { position: relative; }
+.cf-chart-title { font-size: 0.85em; color: var(--cf-muted); margin-bottom: 4px; }
+.cf-chart { display: block; max-width: 100%; overflow: visible; }
+.cf-chart text { fill: var(--cf-muted); font-size: 10px; }
+.cf-chart .grid { stroke: var(--cf-grid); stroke-width: 1; }
+.cf-chart .bar { fill: var(--cf-bar); }
+.cf-chart .hit { fill: transparent; cursor: default; }
+.cf-chart .bar.hl { opacity: 0.75; }
+.cf-tip { position: absolute; pointer-events: none; background: var(--cf-tile); color: var(--cf-ink);
+	border: 1px solid var(--cf-grid); border-radius: 6px; padding: 6px 8px; font-size: 0.8em;
+	box-shadow: 0 2px 8px rgba(0,0,0,0.15); white-space: nowrap; display: none; z-index: 5; }
 </style>
 <link href="{{ url_for('static', filename='dark.css') }}" rel="stylesheet">
 <script src="{{ url_for('static', filename='theme.js') }}"></script>
@@ -150,9 +181,9 @@
 
 <!-- Schedule status -->
 <div class="settings-section">
-	<h3>Automatic Refresh</h3>
+	<h3>Refresh Schedule</h3>
 	<div class="stat-row">
-		<span class="stat-label">Daily auto-refresh</span>
+		<span class="stat-label">Automatic refresh</span>
 		<span class="stat-value" id="autoEnabled">{{ 'On' if schedule.enabled else 'Off' }}</span>
 	</div>
 	<div class="stat-row">
@@ -165,17 +196,14 @@
 	</div>
 </div>
 
-<!-- Download & import settings -->
+<!-- Automation -->
 <div class="settings-section">
-	<div class="section-head">
-		<h3>Download &amp; Import Settings</h3>
-		<span id="settingsStatus" class="muted"></span>
-	</div>
+	<h3>Automatic Refresh Settings</h3>
 
 	<div class="setting-row">
 		<div class="setting-info">
 			<div class="setting-label">Automatic Refresh</div>
-			<div class="setting-description">Refresh the cards by itself: in browsing sessions or as a daily full refresh (choose in Settings). When on, opening a page no longer triggers an import.</div>
+			<div class="setting-description">Refresh the cards by itself, as set below. When on, opening a page no longer triggers an import.</div>
 		</div>
 		<div class="setting-control">
 			<div class="form-check form-switch">
@@ -186,13 +214,83 @@
 
 	<div class="setting-row">
 		<div class="setting-info">
+			<div class="setting-label">Refresh Mode</div>
+			<div class="setting-description"><b>Browsing sessions:</b> a few short, dense sessions a day, like a person checking their cards; each covers an equal share of the cards (oldest first), so all are refreshed daily, with nothing in between. <b>Daily full refresh:</b> all cards once a day, minutes apart (see Wait Time Between Downloads), which in practice runs around the clock.</div>
+		</div>
+		<div class="setting-control">
+			<select class="form-select form-select-sm" name="refresh_mode">
+				<option value="sessions" {% if settings.refresh_mode != 'daily' %}selected{% endif %}>Browsing sessions</option>
+				<option value="daily" {% if settings.refresh_mode == 'daily' %}selected{% endif %}>Daily full refresh</option>
+			</select>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Session Times</div>
+			<div class="setting-description">When sessions start, comma separated (24 h). A session missed while the app was closed still runs up to 3 hours late.</div>
+		</div>
+		<div class="setting-control">
+			<input type="text" class="form-control form-control-sm" name="session_times" value="{{ settings.session_times }}" placeholder="08:00, 13:00" style="width: 140px;">
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Random Start Offset</div>
+			<div class="setting-description">Each session starts up to this many minutes earlier or later, different every day</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end">
+			<input type="number" class="form-control form-control-sm" name="session_jitter_min" value="{{ settings.session_jitter_min }}" min="0" max="180" style="width: 70px;">
+			<span>&plusmn; min</span>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Pause Between Cards in a Session</div>
+			<div class="setting-description">Random pause after each card within a session (seconds)</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end">
+			<input type="number" class="form-control form-control-sm" name="session_gap_min" value="{{ settings.session_gap_min }}" min="0" max="600" style="width: 70px;">
+			<span>to</span>
+			<input type="number" class="form-control form-control-sm" name="session_gap_max" value="{{ settings.session_gap_max }}" min="0" max="600" style="width: 70px;">
+			<span>sec</span>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Open Cards From CardMarket Pages</div>
+			<div class="setting-description">Reach each card the way a click would instead of opening its link directly: from the game's pages as if picked from the search suggestions (one request per card), from its search results, or from its set page. CardMarket rate-limits direct visits ("please login and retry"). Applies to every download, not only sessions.</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end">
+			<select class="form-select form-select-sm" name="navigate_via" style="width: auto;">
+				<option value="game" {% if settings.navigate_via not in ('search', 'set') %}selected{% endif %}>via game page</option>
+				<option value="search" {% if settings.navigate_via == 'search' %}selected{% endif %}>via search</option>
+				<option value="set" {% if settings.navigate_via == 'set' %}selected{% endif %}>via set page</option>
+			</select>
+			<div class="form-check form-switch">
+				<input class="form-check-input" type="checkbox" name="navigate_in_site" {% if settings.navigate_in_site %}checked{% endif %}>
+			</div>
+		</div>
+	</div>
+
+</div>
+
+<!-- Download Settings -->
+<div class="settings-section">
+	<h3>Download Settings</h3>
+
+	<div class="setting-row">
+		<div class="setting-info">
 			<div class="setting-label">Wait Time Between Downloads</div>
 			<div class="setting-description">Random delay between page downloads to avoid Cloudflare detection (minutes)</div>
 		</div>
 		<div class="setting-control d-flex align-items-center gap-2">
-			<input type="number" class="form-control form-control-sm" name="download_wait_min" value="{{ settings.download_wait_min }}" min="1" max="30">
+			<input type="number" class="form-control form-control-sm" name="download_wait_min" value="{{ settings.download_wait_min }}" min="1" max="30" style="width: 70px;">
 			<span>to</span>
-			<input type="number" class="form-control form-control-sm" name="download_wait_max" value="{{ settings.download_wait_max }}" min="1" max="60">
+			<input type="number" class="form-control form-control-sm" name="download_wait_max" value="{{ settings.download_wait_max }}" min="1" max="60" style="width: 70px;">
 			<span>min</span>
 		</div>
 	</div>
@@ -203,7 +301,7 @@
 			<div class="setting-description">Maximum time to wait for Cloudflare challenge and page load (seconds)</div>
 		</div>
 		<div class="setting-control d-flex align-items-center gap-2">
-			<input type="number" class="form-control form-control-sm" name="page_load_timeout" value="{{ settings.page_load_timeout }}" min="10" max="120">
+			<input type="number" class="form-control form-control-sm" name="page_load_timeout" value="{{ settings.page_load_timeout }}" min="10" max="120" style="width: 70px;">
 			<span>sec</span>
 		</div>
 	</div>
@@ -241,12 +339,142 @@
 			</div>
 		</div>
 	</div>
-
-	<div class="d-flex justify-content-end mt-3">
-		<button id="saveSettingsBtn" onclick="saveImportSettings()" class="btn btn-primary btn-sm">Save Settings</button>
-	</div>
-	<div class="muted mt-2">More options (display, collection, server) live in <a href="/settings">Settings</a>.</div>
 </div>
+
+<!-- Cloudflare -->
+<div class="settings-section" id="cloudflare">
+	<h3>Cloudflare Challenges</h3>
+
+	<div class="cf-stats" id="cfStats">
+		<div class="cf-muted">Loading statistics...</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Auto-Solve</div>
+			<div class="setting-description">When a challenge appears, first replay one of your earlier winning taps on the checkbox. You're only alerted if that fails. Off = always alert you straight away.</div>
+		</div>
+		<div class="setting-control">
+			<div class="form-check form-switch">
+				<input class="form-check-input" type="checkbox" name="cf_auto_tap" {% if settings.cf_auto_tap %}checked{% endif %}>
+			</div>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Solves Needed Before Auto-Solving</div>
+			<div class="setting-description">How many winning taps must be on record before any is replayed. Fewer is a thin sample for where the checkbox sits.</div>
+		</div>
+		<div class="setting-control">
+			<input type="number" class="form-control form-control-sm" name="cf_auto_tap_min_solves" value="{{ settings.cf_auto_tap_min_solves }}" min="1" max="1000">
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Learn From the Last</div>
+			<div class="setting-description">Only taps from this many recent challenges are replayed, so the pool follows Cloudflare when it moves the checkbox</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end">
+			<input type="number" class="form-control form-control-sm" name="cf_auto_tap_lookback" value="{{ settings.cf_auto_tap_lookback }}" min="10" max="5000">
+			<span>challenges</span>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Attempts Before Alerting</div>
+			<div class="setting-description">How many different earlier solves to try on one challenge before alerting you. More attempts mean more clicks Cloudflare can see.</div>
+		</div>
+		<div class="setting-control">
+			<input type="number" class="form-control form-control-sm" name="cf_auto_tap_attempts" value="{{ settings.cf_auto_tap_attempts }}" min="1" max="5">
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Give It a Chance to Clear Itself</div>
+			<div class="setting-description">Cloudflare often passes the check without a click. After the page loads, wait this long for that before treating it as a challenge. A challenge solved within this time (by itself or by you) isn't logged.</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end">
+			<input type="number" class="form-control form-control-sm" name="cf_auto_clear_wait" value="{{ settings.cf_auto_clear_wait }}" min="0" max="120" style="width: 70px;">
+			<span>sec</span>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Wait Before Each Auto Tap</div>
+			<div class="setting-description">Random pause before clicking, like a person reading the page (seconds)</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end">
+			<input type="number" class="form-control form-control-sm" name="cf_auto_tap_wait_min" value="{{ settings.cf_auto_tap_wait_min }}" min="0" max="120" style="width: 70px;">
+			<span>to</span>
+			<input type="number" class="form-control form-control-sm" name="cf_auto_tap_wait_max" value="{{ settings.cf_auto_tap_wait_max }}" min="0" max="120" style="width: 70px;">
+			<span>sec</span>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Extra Pause After a Challenge</div>
+			<div class="setting-description">After a challenge or block, wait this much longer than usual before the next download. Raise it if challenges start coming in bursts.</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end">
+			<input type="number" class="form-control form-control-sm" name="cf_pause_after_block" value="{{ settings.cf_pause_after_block }}" min="0" max="240">
+			<span>min</span>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Alert Sound</div>
+			<div class="setting-description">Beep on this computer when a challenge needs you</div>
+		</div>
+		<div class="setting-control">
+			<div class="form-check form-switch">
+				<input class="form-check-input" type="checkbox" name="cf_alert_sound" {% if settings.cf_alert_sound %}checked{% endif %}>
+			</div>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Phone Alert (ntfy topic)</div>
+			<div class="setting-description">When Cloudflare pauses scraping, push an alert to the <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a> app subscribed to this topic. Pick a long, unguessable name. Empty = off.</div>
+		</div>
+		<div class="setting-control">
+			<input type="text" class="form-control form-control-sm" name="ntfy_topic" value="{{ settings.ntfy_topic or '' }}" placeholder="e.g. cardwatcher-x7k2q9" style="width: 220px;">
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">ntfy Server</div>
+			<div class="setting-description">Leave as ntfy.sh unless you host your own</div>
+		</div>
+		<div class="setting-control">
+			<input type="text" class="form-control form-control-sm" name="ntfy_server" value="{{ settings.ntfy_server or 'https://ntfy.sh' }}" style="width: 220px;">
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">App Address for Phone</div>
+			<div class="setting-description">Opened when you tap the alert, e.g. your Tailscale address <code>http://laptop-name:5000</code></div>
+		</div>
+		<div class="setting-control">
+			<input type="text" class="form-control form-control-sm" name="app_public_url" value="{{ settings.app_public_url or '' }}" placeholder="http://laptop-name:5000" style="width: 220px;">
+		</div>
+	</div>
+</div>
+
+<div class="d-flex justify-content-end align-items-center gap-2 mb-4">
+	<span id="settingsStatus" class="muted"></span>
+	<button id="saveSettingsBtn" onclick="saveImportSettings()" class="btn btn-primary btn-sm">Save Settings</button>
+</div>
+<div class="muted mb-4" style="margin-top:-12px; text-align:right;">More options (display, collection, server) live in <a href="/settings">Settings</a>.</div>
 
 <!-- Failed imports -->
 <div class="settings-section">
@@ -419,27 +647,61 @@ function saveImportSettings() {
 	const btn = document.getElementById('saveSettingsBtn');
 	const status = document.getElementById('settingsStatus');
 	const q = name => document.querySelector('[name="' + name + '"]');
+	// Whole number in [lo, hi]; empty or junk -> fallback (0 is a real value).
+	const intIn = (name, fallback, lo, hi) => {
+		let v = parseInt(q(name).value, 10);
+		if (isNaN(v)) v = fallback;
+		return Math.max(lo, Math.min(hi, v));
+	};
 	btn.disabled = true;
 	btn.textContent = 'Saving…';
 
-	let waitMin = parseInt(q('download_wait_min').value) || 5;
-	let waitMax = parseInt(q('download_wait_max').value) || 10;
-	if (waitMin > waitMax) { const t = waitMin; waitMin = waitMax; waitMax = t; }
-
-	const payload = {
-		auto_import_enabled: q('auto_import_enabled').checked,
-		download_wait_min: waitMin,
-		download_wait_max: waitMax,
-		page_load_timeout: parseInt(q('page_load_timeout').value) || 30,
-		show_more_limit: parseInt(q('show_more_limit').value) || 20,
-		browser_headless: q('browser_headless').checked,
-		browser_minimized: q('browser_minimized').checked
+	const form = document;   // the moved key list reads form.querySelector(...)
+	const settings = {
+		auto_import_enabled: form.querySelector('[name="auto_import_enabled"]').checked,
+		refresh_mode: form.querySelector('[name="refresh_mode"]').value,
+		session_times: form.querySelector('[name="session_times"]').value.trim() || '08:00, 13:00',
+		session_jitter_min: intIn('session_jitter_min', 30, 0, 180),
+		session_gap_min: intIn('session_gap_min', 3, 0, 600),
+		session_gap_max: intIn('session_gap_max', 8, 0, 600),
+		navigate_in_site: form.querySelector('[name="navigate_in_site"]').checked,
+		navigate_via: form.querySelector('[name="navigate_via"]').value,
+		download_wait_min: parseInt(form.querySelector('[name="download_wait_min"]').value) || 5,
+		download_wait_max: parseInt(form.querySelector('[name="download_wait_max"]').value) || 10,
+		page_load_timeout: parseInt(form.querySelector('[name="page_load_timeout"]').value) || 30,
+		show_more_limit: parseInt(form.querySelector('[name="show_more_limit"]').value) || 20,
+		browser_headless: form.querySelector('[name="browser_headless"]').checked,
+		browser_minimized: form.querySelector('[name="browser_minimized"]').checked,
+		cf_auto_tap: form.querySelector('[name="cf_auto_tap"]').checked,
+		cf_auto_tap_min_solves: intIn('cf_auto_tap_min_solves', 11, 1, 1000),
+		cf_auto_tap_lookback: intIn('cf_auto_tap_lookback', 200, 10, 5000),
+		cf_auto_tap_attempts: intIn('cf_auto_tap_attempts', 2, 1, 5),
+		cf_auto_clear_wait: intIn('cf_auto_clear_wait', 10, 0, 120),
+		cf_auto_tap_wait_min: intIn('cf_auto_tap_wait_min', 5, 0, 120),
+		cf_auto_tap_wait_max: intIn('cf_auto_tap_wait_max', 10, 0, 120),
+		cf_pause_after_block: intIn('cf_pause_after_block', 0, 0, 240),
+		cf_alert_sound: form.querySelector('[name="cf_alert_sound"]').checked,
+		ntfy_topic: form.querySelector('[name="ntfy_topic"]').value.trim(),
+		ntfy_server: form.querySelector('[name="ntfy_server"]').value.trim() || 'https://ntfy.sh',
+		app_public_url: form.querySelector('[name="app_public_url"]').value.trim(),
 	};
+	// Validate wait times
+	if (settings.download_wait_min > settings.download_wait_max) {
+		var temp = settings.download_wait_min;
+		settings.download_wait_min = settings.download_wait_max;
+		settings.download_wait_max = temp;
+	}
+	if (settings.cf_auto_tap_wait_min > settings.cf_auto_tap_wait_max) {
+		var t2 = settings.cf_auto_tap_wait_min;
+		settings.cf_auto_tap_wait_min = settings.cf_auto_tap_wait_max;
+		settings.cf_auto_tap_wait_max = t2;
+	}
+
 
 	fetch('/api/settings', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify(payload)
+		body: JSON.stringify(settings)
 	})
 		.then(r => r.json())
 		.then(data => {
@@ -449,6 +711,7 @@ function saveImportSettings() {
 				status.style.color = '#28a745';
 				status.textContent = 'Saved';
 				updateSchedule();
+				loadCfStats();  // pool readiness depends on the settings
 				setTimeout(() => { status.textContent = ''; }, 3000);
 			} else {
 				status.style.color = '#dc3545';
@@ -544,6 +807,186 @@ document.addEventListener('DOMContentLoaded', function() {
 	updateSyncStatus();
 	setInterval(updateSchedule, 30000);
 });
+
+// ---- Cloudflare statistics -------------------------------------------------
+
+function cfEsc(s) {
+	return String(s).replace(/[&<>"]/g, function (c) {
+		return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+	});
+}
+
+function cfNum(v, digits) {
+	if (v === null || v === undefined) return '—';
+	return digits ? Number(v).toFixed(digits) : String(v);
+}
+
+function cfAgo(iso) {
+	if (!iso) return 'never';
+	var s = (Date.now() - new Date(iso).getTime()) / 1000;
+	if (s < 90) return 'just now';
+	if (s < 5400) return Math.round(s / 60) + ' min ago';
+	if (s < 129600) return Math.round(s / 3600) + ' h ago';
+	return Math.round(s / 86400) + ' days ago';
+}
+
+function cfDuration(secs) {
+	if (secs === null || secs === undefined) return '—';
+	return secs < 90 ? Math.round(secs) + ' s' : (secs / 60).toFixed(1) + ' min';
+}
+
+// "Is Cloudflare getting stricter?" - last 7 days against the 3 weeks before.
+// Per 100 page requests where both periods have request counts, else per day.
+function cfTrend(t) {
+	var perReq = t.recent_per100 !== null && t.prior_per100 !== null;
+	var now = perReq ? t.recent_per100 : t.recent_per_day;
+	var before = perReq ? t.prior_per100 : t.prior_per_day;
+	var unit = perReq ? ' per 100 pages' : ' per day';
+	var digits = 1;
+	var html = 'Last 7 days: <strong>' + cfNum(now, digits) + '</strong>' + unit;
+	if (!t.comparable) {
+		return html + '. <span class="cf-muted">The comparison with the 3 weeks before starts once the log covers 4 weeks (' +
+			t.history_days + ' day' + (t.history_days === 1 ? '' : 's') + ' so far).</span>';
+	}
+	html += ', against ' + cfNum(before, digits) + ' in the 3 weeks before';
+	if (before > 0) {
+		var ratio = now / before;
+		if (ratio >= 1.25) html += ' — <strong class="up">↑ ' + ratio.toFixed(1) + '× as often</strong>';
+		else if (ratio <= 0.8) html += ' — <strong class="down">↓ ' + (now ? (before / now).toFixed(1) + '× less often' : 'none lately') + '</strong>';
+		else html += ' — about the same';
+	} else if (now > 0) {
+		html += ' — <strong class="up">↑ new</strong>';
+	}
+	return html + '.';
+}
+
+function cfChart(daily, W) {
+	var H = 140, padL = 24, padB = 18, padT = 6;
+	var max = Math.max(1, Math.max.apply(null, daily.map(function (d) { return d.challenges; })));
+	var step = max <= 4 ? 1 : Math.ceil(max / 4);
+	var top = Math.ceil(max / step) * step;
+	var plotW = W - padL, plotH = H - padB - padT;
+	var slot = plotW / daily.length, bw = Math.max(2, slot - 2);
+	var y = function (v) { return padT + plotH - v / top * plotH; };
+	var svg = '<svg class="cf-chart" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Challenges per day">';
+	for (var g = 0; g <= top; g += step) {
+		svg += '<line class="grid" x1="' + padL + '" x2="' + W + '" y1="' + y(g) + '" y2="' + y(g) + '"/>' +
+			'<text x="' + (padL - 4) + '" y="' + (y(g) + 3) + '" text-anchor="end">' + g + '</text>';
+	}
+	daily.forEach(function (d, i) {
+		var x = padL + i * slot + 1, h = y(0) - y(d.challenges);
+		if (d.challenges) {
+			// 4px rounded top, square at the baseline.
+			var r = Math.min(4, bw / 2, h);
+			svg += '<path class="bar" data-i="' + i + '" d="M' + x + ',' + y(0) + 'V' + (y(0) - h + r) +
+				'q0,-' + r + ' ' + r + ',-' + r + 'H' + (x + bw - r) + 'q' + r + ',0 ' + r + ',' + r +
+				'V' + y(0) + 'Z"/>';
+		}
+		if (i % 7 === (daily.length - 1) % 7) {
+			svg += '<text x="' + (x + bw / 2) + '" y="' + (H - 4) + '" text-anchor="middle">' +
+				d.date.slice(8) + '.' + d.date.slice(5, 7) + '.</text>';
+		}
+		svg += '<rect class="hit" data-i="' + i + '" x="' + (padL + i * slot) + '" y="' + padT +
+			'" width="' + slot + '" height="' + plotH + '"/>';
+	});
+	return svg + '</svg>';
+}
+
+function cfTip(d) {
+	var parts = [];
+	if (d.auto) parts.push(d.auto + ' auto-solved');
+	if (d.phone) parts.push(d.phone + ' solved by you');
+	if (d.other) parts.push(d.other + ' cleared otherwise');
+	if (d.unsolved) parts.push(d.unsolved + ' not solved');
+	if (d.open) parts.push(d.open + ' unfinished');
+	var html = '<strong>' + cfEsc(d.date) + '</strong><br>' + d.challenges + ' challenge' + (d.challenges === 1 ? '' : 's');
+	if (parts.length) html += ': ' + parts.join(', ');
+	if (d.denied) html += '<br>' + d.denied + ' hard block' + (d.denied === 1 ? '' : 's');
+	html += '<br>' + (d.requests === null ? 'pages not counted yet' : d.requests + ' pages requested');
+	if (d.requests) html += ' (' + (100 * d.challenges / d.requests).toFixed(1) + ' per 100)';
+	return html;
+}
+
+function renderCfStats(s) {
+	var o = s.outcomes, a = s.auto, at = s.auto_tap;
+	var poolTxt = s.pool + ' of ' + at.min_solves + ' winning taps on record';
+	poolTxt += !at.enabled ? ' (auto-solve is off)'
+		: s.pool >= at.min_solves ? ' — auto-solve is active' : ' — not enough yet; you get alerted';
+
+	var html = '<div class="cf-head">' +
+		'<span>Last challenge: <strong>' + cfAgo(s.last_challenge) + '</strong></span>' +
+		'<span>' + poolTxt + '</span></div>';
+
+	html += '<div class="cf-trend">' + cfTrend(s.trend) + '</div>';
+
+	html += '<table class="cf-table"><thead><tr><th></th><th>Challenges</th><th>Hard blocks</th>' +
+		'<th>Pages requested</th><th>Per 100 pages</th></tr></thead><tbody>';
+	s.windows.forEach(function (w) {
+		html += '<tr><td>' + cfEsc(w.label) + '</td><td>' + w.challenges + '</td><td>' + w.denied +
+			'</td><td>' + (w.requests || '—') + '</td><td>' + cfNum(w.per100, 1) + '</td></tr>';
+	});
+	html += '</tbody></table>';
+
+	var tile = function (v, k) { return '<div class="cf-tile"><div class="v">' + v + '</div><div class="k">' + k + '</div></div>'; };
+	html += '<div class="cf-chart-title">How challenges ended, last ' + s.days + ' days</div><div class="cf-tiles">' +
+		tile(o.auto, 'Auto-solved') +
+		tile(o.phone, 'Solved by you') +
+		tile(o.other, 'Cleared by itself or in the Chrome window') +
+		tile(o.unsolved + o.open, 'Not solved') +
+		tile(a.success_rate === null ? '—' : a.success_rate + '%', 'Auto-solve success (' + a.cleared + ' of ' + a.tried + ')') +
+		tile(cfDuration(s.manual.median_secs), 'Typical time to solve it yourself') +
+		'</div>';
+
+	var skipped = [];
+	if (a.skipped_pool) skipped.push(a.skipped_pool + '× not enough solves on record');
+	if (a.skipped_widget) skipped.push(a.skipped_widget + '× checkbox not found');
+	if (a.skipped_other) skipped.push(a.skipped_other + '× other');
+	if (skipped.length) html += '<div class="cf-muted" style="margin:-8px 0 14px;">Auto-solve skipped: ' + skipped.join(', ') + '</div>';
+
+	html += '<div class="cf-chart-wrap"><div class="cf-chart-title">Challenges per day</div>' +
+		cfChart(s.daily, Math.max(300, document.getElementById('cfStats').clientWidth || 600)) +
+		'<div class="cf-tip"></div></div>';
+	if (!s.requests_since) {
+		html += '<div class="cf-muted">Pages are counted from now on; the per-100-pages rate fills in as downloads run.</div>';
+	} else {
+		html += '<div class="cf-muted">Pages counted since ' + cfEsc(s.requests_since) + '.</div>';
+	}
+
+	var box = document.getElementById('cfStats');
+	box.innerHTML = html;
+
+	var wrap = box.querySelector('.cf-chart-wrap'), tip = box.querySelector('.cf-tip');
+	box.querySelectorAll('.cf-chart .hit').forEach(function (r) {
+		r.addEventListener('mouseenter', function () {
+			var i = +r.dataset.i;
+			box.querySelectorAll('.cf-chart .bar').forEach(function (b) { b.classList.toggle('hl', +b.dataset.i === i); });
+			tip.innerHTML = cfTip(s.daily[i]);
+			tip.style.display = 'block';
+		});
+		r.addEventListener('mousemove', function (ev) {
+			var rect = wrap.getBoundingClientRect();
+			var x = ev.clientX - rect.left + 12;
+			if (x + tip.offsetWidth > rect.width) x = ev.clientX - rect.left - tip.offsetWidth - 12;
+			tip.style.left = x + 'px';
+			tip.style.top = (ev.clientY - rect.top - tip.offsetHeight - 8) + 'px';
+		});
+		r.addEventListener('mouseleave', function () {
+			tip.style.display = 'none';
+			box.querySelectorAll('.cf-chart .bar.hl').forEach(function (b) { b.classList.remove('hl'); });
+		});
+	});
+}
+
+function loadCfStats() {
+	fetch('/api/download/challenge/stats', { cache: 'no-store' })
+		.then(function (r) { return r.json(); })
+		.then(renderCfStats)
+		.catch(function (err) {
+			document.getElementById('cfStats').innerHTML =
+				'<div class="cf-muted">Statistics unavailable: ' + cfEsc(err) + '</div>';
+		});
+}
+document.addEventListener('DOMContentLoaded', loadCfStats);
 </script>
 </body>
 </html>
