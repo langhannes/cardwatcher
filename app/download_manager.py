@@ -31,6 +31,7 @@ from app.selenium_downloader import (
     bring_to_front,
     park_window,
     unminimize,
+    block_was_on_hop,
     BLOCK_CHALLENGE,
     BLOCK_DENIED,
     BLOCK_LOGIN,
@@ -90,6 +91,7 @@ class DownloadManager:
         # True while a full refresh's bulk jobs are still draining (WP8). Used to
         # stamp last_auto_finished when the batch completes.
         self._full_refresh_active = False
+        self._session_active = False  # pacing: seconds apart, not minutes
 
         # Progress tracking for the current active session
         self._completed_pages = 0
@@ -177,9 +179,9 @@ class DownloadManager:
 
     def _bulk_in_progress(self):
         """True if a full refresh / bulk job is queued or currently running."""
-        if self._current_job_kind in ("full_refresh", "bulk"):
+        if self._current_job_kind in ("full_refresh", "session", "bulk"):
             return True
-        return any(p[2] in ("full_refresh", "bulk") for p in self._snapshot())
+        return any(p[2] in ("full_refresh", "session", "bulk") for p in self._snapshot())
 
     def _count_pages_ahead(self):
         """Single jobs already queued plus the in-flight page download."""
@@ -194,6 +196,16 @@ class DownloadManager:
             self._failed_names = []  # fresh slate for this refresh
             self._enqueue(self.PRIORITY_FULL, "full_refresh")
             return {"success": True, "message": "Full refresh queued"}
+
+    def start_session(self, share):
+        """Queue a browsing session: the oldest 1/`share` of the pages, a few
+        seconds apart (session_gap_min/max) instead of minutes."""
+        with self._lock:
+            if self._bulk_in_progress():
+                return {"success": False, "message": "Download already in progress"}
+            self._failed_names = []
+            self._enqueue(self.PRIORITY_FULL, "session", str(max(1, int(share))))
+            return {"success": True, "message": "Session queued"}
 
     def stop(self):
         """Cancel queued work; the in-flight download finishes on its own."""
@@ -495,8 +507,10 @@ class DownloadManager:
 
     # --------------------------------------------------------------- the worker
 
-    def _expand_full_refresh(self):
-        """Enqueue one BULK job per stale page (skips already-downloaded ones)."""
+    def _expand_full_refresh(self, share=1):
+        """Enqueue one BULK job per stale page (skips already-downloaded ones),
+        oldest first. With share > 1 (a session) only the oldest 1/share of
+        all pages, rounded up, paced by the short session gap."""
         page_files = []
         for f in os.listdir(PAGES_DIR):
             if f.endswith(".json"):
@@ -505,8 +519,14 @@ class DownloadManager:
         page_files.sort(key=lambda x: x[1])  # oldest first
 
         already_downloaded = get_already_downloaded()
+        limit = -(-len(page_files) // share) if share > 1 else None
+        self._session_active = share > 1
+        if self._session_active:  # a session starts right away, not after a long wait
+            self._next_bulk_time = max(time.time(), getattr(self, "_not_before", 0.0))
         queued = 0
         for page, _mtime in page_files:
+            if limit is not None and queued >= limit:
+                break
             if page[:-5] in already_downloaded:
                 self._skipped_pages += 1
             else:
@@ -531,6 +551,7 @@ class DownloadManager:
             return
         set_setting('last_auto_finished', time.time())
         self._full_refresh_active = False
+        self._session_active = False
 
     def _has_single_waiting(self):
         return any(p[2] == "single" for p in self._snapshot())
@@ -557,10 +578,25 @@ class DownloadManager:
             time.sleep(1)
 
     def _schedule_next_bulk(self):
-        wait_min = get_setting('download_wait_min', 5)
-        wait_max = get_setting('download_wait_max', 10)
-        self._next_bulk_time = max(time.time() + random.uniform(wait_min, wait_max) * 60,
-                                   getattr(self, "_not_before", 0.0))
+        if getattr(self, "_session_active", False):
+            # Within a session: like opening one search result after another.
+            lo, hi = self._session_gap()
+            gap = random.uniform(lo, hi)
+        else:
+            wait_min = get_setting('download_wait_min', 5)
+            wait_max = get_setting('download_wait_max', 10)
+            gap = random.uniform(wait_min, wait_max) * 60
+        self._next_bulk_time = max(time.time() + gap, getattr(self, "_not_before", 0.0))
+
+    @staticmethod
+    def _session_gap():
+        def num(key, default):
+            try:
+                return max(0.0, min(600.0, float(get_setting(key, default))))
+            except (TypeError, ValueError):
+                return float(default)
+        a, b = num('session_gap_min', 3), num('session_gap_max', 8)
+        return min(a, b), max(a, b)
 
     def _worker_loop(self):
         driver = None
@@ -582,11 +618,11 @@ class DownloadManager:
                 if self._stop_requested:
                     continue  # queue was drained by stop(); wind down to idle
 
-                if kind == "full_refresh":
+                if kind in ("full_refresh", "session"):
                     self._status = DownloadStatus.RUNNING
-                    self._current_job_kind = "full_refresh"
+                    self._current_job_kind = kind
                     self._current_page = "Scanning for stale pages..."
-                    self._expand_full_refresh()
+                    self._expand_full_refresh(int(page_name) if kind == "session" else 1)
                     self._current_job_kind = None
                     continue
 
@@ -696,6 +732,15 @@ class DownloadManager:
         self._schedule_next_bulk()
         return driver
 
+    def _after_clear(self, driver, kind, page_name, file_name, counter, prio, hop):
+        """The block is gone. Scrape the card it was in front of - or, if it
+        stood on the homepage/search page on the way, open the card from
+        there: put it back at the head of the line (result None)."""
+        if hop:
+            self._queue.put((prio, next(self._seq), kind, page_name))
+            return None, driver
+        return scrape_loaded_page(driver, file_name, counter), driver
+
     def _handle_block(self, block, driver, kind, page_name, file_name, counter):
         """Pause everything until a Cloudflare block is out of the way.
 
@@ -709,6 +754,7 @@ class DownloadManager:
         dropped (stop) and must not be counted.
         """
         prio = self.PRIORITY_SINGLE if kind == "single" else self.PRIORITY_BULK
+        hop = block_was_on_hop()   # blocked on the way, not on the card
         base = page_name[:-5] if page_name.endswith('.json') else page_name
         self._block_kind = block
         self._blocked_since = time.time()
@@ -742,7 +788,8 @@ class DownloadManager:
                 self._block_kind = None
                 with self._driver_lock:
                     pass  # let an in-flight screenshot/tap finish
-                return scrape_loaded_page(driver, file_name, counter), driver
+                return self._after_clear(driver, kind, page_name, file_name,
+                                         counter, prio, hop)
             if self._stop_requested:
                 outcome = "stopped"
                 return None, driver
@@ -775,7 +822,8 @@ class DownloadManager:
                     self._status = DownloadStatus.RUNNING
                     with self._driver_lock:
                         pass  # let an in-flight screenshot/tap finish
-                    return scrape_loaded_page(driver, file_name, counter), driver
+                    return self._after_clear(driver, kind, page_name, file_name,
+                                             counter, prio, hop)
                 if self._resume_requested:
                     self._resume_requested = False
                     if current in (BLOCK_DENIED, BLOCK_LOGIN):
@@ -829,6 +877,7 @@ class DownloadManager:
         self._failed_pages = 0
         self._finished_names = []
         self._full_refresh_active = False
+        self._session_active = False
 
 
 def _quiet_quit(driver):

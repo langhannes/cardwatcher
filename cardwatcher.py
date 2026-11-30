@@ -53,7 +53,9 @@ from app.scheduler import AutoRefreshScheduler, schedule_status
 
 # Daily auto-refresh timer (started in __main__). Enqueues a full refresh via
 # the download queue worker; gated by the auto_import_enabled setting.
-auto_scheduler = AutoRefreshScheduler(lambda: download_manager.start())
+auto_scheduler = AutoRefreshScheduler(
+    lambda: download_manager.start(),
+    enqueue_session=lambda share: download_manager.start_session(share))
 
 
 def _import_downloads_if_manual():

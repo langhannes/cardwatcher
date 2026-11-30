@@ -30,6 +30,20 @@ DEFAULT_SETTINGS = {
     "auto_import_enabled": False,  # Run a daily full refresh on a timer (WP5)
     "last_auto_run": 0,            # Internal: when the last auto refresh was triggered
     "last_auto_finished": 0,       # Internal: when the last full refresh actually finished (WP8)
+    # "sessions": a few dense browsing sessions a day, each covering a share of
+    # the cards (oldest first). "daily": one full refresh a day, paced by
+    # download_wait_min/max, which in practice runs around the clock.
+    "refresh_mode": "sessions",
+    "session_times": "08:00, 13:00",  # local start times, comma separated
+    "session_jitter_min": 30,       # random +/- minutes on each start
+    "session_gap_min": 3,           # s between cards within a session
+    "session_gap_max": 8,
+    "last_session_key": "",         # Internal: last session slot run ("YYYY-MM-DD#i")
+    # Reach each card from a CardMarket page (homepage, then its set page) the
+    # way a click would, instead of opening its URL directly: CardMarket
+    # rate-limits direct visits ("please login and retry", HTTP 429).
+    "navigate_in_site": True,
+    "navigate_via": "search",       # "search": the card's search results; "set": its set page
 
     # Download settings
     "download_wait_min": 5,       # Minimum wait between downloads (minutes)

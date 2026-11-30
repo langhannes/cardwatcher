@@ -717,3 +717,167 @@ def test_push_is_off_without_topic(monkeypatch):
                         lambda **kw: sent.append(kw) or type("T", (), {"start": lambda self: None})())
     dm_module._push_notify(BLOCK_CHALLENGE, "Card")
     assert sent == []
+
+
+# --- reaching cards from CardMarket pages ------------------------------------
+
+class NavDriver:
+    """Records how each page was reached: 'get' (typed/pasted) or 'follow'
+    (from the page before, like a click)."""
+    def __init__(self, start="data:,", redirect=None):
+        self.current_url = start
+        self.visits = []
+        self.redirect = redirect or {}
+        self.title = "Cardmarket"
+        self.page_source = "<html></html>"
+
+    def get(self, url):
+        self.visits.append(("get", url))
+        self.current_url = self.redirect.get(url, url)
+
+    def execute_script(self, js, *args):
+        if "location.href" in js:
+            self.visits.append(("follow", args[0]))
+            self.current_url = self.redirect.get(args[0], args[0])
+            return None
+        return True                                   # new page loaded
+
+    def find_elements(self, *a):
+        return []
+
+
+@pytest.fixture
+def nav(monkeypatch):
+    import app.selenium_downloader as sd
+    vals = {}
+    monkeypatch.setattr(sd, "get_setting", lambda k, d=None: vals.get(k, d))
+    monkeypatch.setattr(sd.time, "sleep", lambda s: None)
+    monkeypatch.setattr(sd, "wait_for_auto_clear", lambda d, t: None)
+    monkeypatch.setattr(sd, "_count_request", lambda: None)
+    monkeypatch.setattr(sd, "_block_on_hop", False)
+    return sd, vals
+
+
+CARD = "https://www.cardmarket.com/en/OnePiece/Products/Singles/The-Azure-Seas/Boa-Hancock-OP14-112-V3"
+
+
+def test_search_query_and_url():
+    import app.selenium_downloader as sd
+    assert sd.search_query(CARD) == "Boa Hancock OP14-112"
+    assert sd.search_url(CARD) == ("https://www.cardmarket.com/en/OnePiece/Products/Search"
+                                   "?searchString=Boa+Hancock+OP14-112")
+    assert sd.search_query(
+        "https://www.cardmarket.com/en/Pokemon/Products/Singles/X/MLucario-EX-V2") == "MLucario EX"
+    assert sd.parent_url(CARD) == "https://www.cardmarket.com/en/OnePiece/Products/Singles/The-Azure-Seas"
+
+
+def test_open_card_fresh_browser_goes_home_then_search_then_card(nav):
+    sd, _ = nav
+    d = NavDriver()
+    assert sd.open_card(d, CARD) is None
+    assert d.visits == [("get", sd.HOME_URL), ("follow", sd.search_url(CARD)), ("follow", CARD)]
+
+
+def test_open_card_on_site_skips_home(nav):
+    sd, _ = nav
+    d = NavDriver(start="https://www.cardmarket.com/en/OnePiece/Products/Singles/A/B")
+    sd.open_card(d, CARD)
+    assert [k for k, _ in d.visits] == ["follow", "follow"]
+
+
+def test_open_card_search_that_lands_on_product(nav):
+    sd, _ = nav
+    d = NavDriver(start=sd.HOME_URL, redirect={sd.search_url(CARD): CARD})
+    sd.open_card(d, CARD)
+    assert d.visits == [("follow", sd.search_url(CARD))]
+
+
+def test_open_card_via_set_page_once_per_set(nav):
+    sd, vals = nav
+    vals["navigate_via"] = "set"
+    d = NavDriver(start=sd.HOME_URL)
+    sd.open_card(d, CARD)
+    other = sd.parent_url(CARD) + "/Nami-OP14-001"
+    sd.open_card(d, other)
+    assert d.visits == [("follow", sd.parent_url(CARD)), ("follow", CARD), ("follow", other)]
+
+
+def test_open_card_direct_when_switched_off(nav):
+    sd, vals = nav
+    vals["navigate_in_site"] = False
+    d = NavDriver(start=sd.HOME_URL)
+    sd.open_card(d, CARD)
+    assert d.visits == [("get", CARD)]
+
+
+def test_block_on_search_page_is_flagged_as_hop(nav, monkeypatch):
+    sd, _ = nav
+    monkeypatch.setattr(sd, "wait_for_auto_clear", lambda d, t: BLOCK_LOGIN)
+    d = NavDriver(start=sd.HOME_URL)
+    assert sd.open_card(d, CARD) == BLOCK_LOGIN
+    assert sd.block_was_on_hop() is True
+    assert d.visits == [("follow", sd.search_url(CARD))]     # card not requested
+
+
+def test_cleared_hop_block_requeues_card_instead_of_scraping(mgr, monkeypatch):
+    calls, scraped = [], []
+
+    def fake_download(d, name, c, **kw):
+        calls.append(name)
+        return BLOCK_CHALLENGE if len(calls) == 1 else "success"
+    monkeypatch.setattr(dm_module, "download_page_with_selenium", fake_download)
+    monkeypatch.setattr(dm_module, "block_was_on_hop", lambda: len(calls) == 1)
+    monkeypatch.setattr(dm_module, "detect_block", lambda d: None)   # clears at once
+    monkeypatch.setattr(dm_module, "scrape_loaded_page",
+                        lambda d, name, c: scraped.append(name) or "success")
+    monkeypatch.setattr(dm_module, "get_setting",
+                        lambda k, d=None: False if k == "cf_auto_tap" else d)
+    mgr.download_single_page("Card_Hop")
+    assert _wait(lambda: "Card_Hop" in mgr.get_status()["finished"])
+    assert calls == ["Card_Hop.json", "Card_Hop.json"]   # opened again from the cleared page
+    assert scraped == []                                   # the hop page was never saved
+
+
+# --- sessions ---------------------------------------------------------------
+
+def test_session_takes_oldest_share_and_short_gaps(mgr, monkeypatch, tmp_path):
+    import os
+    pages = tmp_path / "pages"
+    pages.mkdir()
+    for i in range(5):
+        f = pages / ("Card_%d.json" % i)
+        f.write_text("{}")
+        os.utime(f, (1000 + i, 1000 + i))
+    monkeypatch.setattr(dm_module, "PAGES_DIR", str(pages))
+    monkeypatch.setattr(dm_module, "get_already_downloaded", lambda: set())
+    got, times = [], []
+
+    def fake_download(d, name, c, **kw):
+        got.append(name)
+        times.append(time.time())
+        return "success"
+    monkeypatch.setattr(dm_module, "download_page_with_selenium", fake_download)
+    vals = {"session_gap_min": 0, "session_gap_max": 0,
+            "download_wait_min": 60, "download_wait_max": 60}
+    monkeypatch.setattr(dm_module, "get_setting", lambda k, d=None: vals.get(k, d))
+    monkeypatch.setattr(dm_module, "set_setting", lambda k, v: None)
+    assert mgr.start_session(2)["success"] is True
+    assert _wait(lambda: len(got) == 3)
+    time_sleep(0.2)
+    assert got == ["Card_0.json", "Card_1.json", "Card_2.json"]   # ceil(5/2), oldest first
+    assert times[-1] - times[0] < 3              # seconds apart, not the 60-min wait
+
+
+def test_search_uses_display_name_when_known(nav, tmp_path, monkeypatch):
+    sd, _ = nav
+    import json
+    (tmp_path / "X.json").write_text(json.dumps({"card": "Boa Hancock (OP14-112) (V.3)"}))
+    monkeypatch.setattr(sd, "PAGES_DIR", str(tmp_path))
+    q = sd.display_name("X.json")
+    assert q == "Boa Hancock (OP14-112) (V.3)"
+    assert sd.search_url(CARD, q) == ("https://www.cardmarket.com/en/OnePiece/Products/Search"
+                                      "?searchString=Boa+Hancock+%28OP14-112%29+%28V.3%29")
+    assert sd.display_name("missing.json") == ""
+    d = NavDriver(start=sd.HOME_URL)
+    sd.open_card(d, CARD, q)
+    assert d.visits == [("follow", sd.search_url(CARD, q)), ("follow", CARD)]

@@ -223,12 +223,75 @@ html.dark .cf-stats { --cf-bar: #6ea8fe; --cf-grid: #333a42; --cf-ink: #e3e6ea; 
 
 	<div class="setting-row">
 		<div class="setting-info">
-			<div class="setting-label">Daily Auto-Refresh</div>
-			<div class="setting-description">Automatically run a full refresh once a day (catch-up on launch if overdue). When on, opening a page no longer triggers an import.</div>
+			<div class="setting-label">Automatic Refresh</div>
+			<div class="setting-description">Refresh the cards by itself, as set below. When on, opening a page no longer triggers an import.</div>
 		</div>
 		<div class="setting-control">
 			<div class="form-check form-switch">
 				<input class="form-check-input" type="checkbox" name="auto_import_enabled" {% if settings.auto_import_enabled %}checked{% endif %}>
+			</div>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Refresh Mode</div>
+			<div class="setting-description"><b>Browsing sessions:</b> a few short, dense sessions a day, like a person checking their cards; each covers an equal share of the cards (oldest first), so all are refreshed daily, with nothing in between. <b>Daily full refresh:</b> all cards once a day, minutes apart (see Wait Time Between Downloads), which in practice runs around the clock.</div>
+		</div>
+		<div class="setting-control">
+			<select class="form-select form-select-sm" name="refresh_mode">
+				<option value="sessions" {% if settings.refresh_mode != 'daily' %}selected{% endif %}>Browsing sessions</option>
+				<option value="daily" {% if settings.refresh_mode == 'daily' %}selected{% endif %}>Daily full refresh</option>
+			</select>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Session Times</div>
+			<div class="setting-description">When sessions start, comma separated (24 h). A session missed while the app was closed still runs up to 3 hours late.</div>
+		</div>
+		<div class="setting-control">
+			<input type="text" class="form-control form-control-sm" name="session_times" value="{{ settings.session_times }}" placeholder="08:00, 13:00" style="width: 140px;">
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Random Start Offset</div>
+			<div class="setting-description">Each session starts up to this many minutes earlier or later, different every day</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end">
+			<input type="number" class="form-control form-control-sm" name="session_jitter_min" value="{{ settings.session_jitter_min }}" min="0" max="180" style="width: 70px;">
+			<span>&plusmn; min</span>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Pause Between Cards in a Session</div>
+			<div class="setting-description">Random pause after each card within a session (seconds)</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end">
+			<input type="number" class="form-control form-control-sm" name="session_gap_min" value="{{ settings.session_gap_min }}" min="0" max="600" style="width: 70px;">
+			<span>to</span>
+			<input type="number" class="form-control form-control-sm" name="session_gap_max" value="{{ settings.session_gap_max }}" min="0" max="600" style="width: 70px;">
+			<span>sec</span>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Open Cards From CardMarket Pages</div>
+			<div class="setting-description">Reach each card the way a click would - from the card's search results or its set page - instead of opening its link directly. CardMarket rate-limits direct visits ("please login and retry"). Applies to every download, not only sessions.</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end">
+			<select class="form-select form-select-sm" name="navigate_via" style="width: auto;">
+				<option value="search" {% if settings.navigate_via != 'set' %}selected{% endif %}>via search</option>
+				<option value="set" {% if settings.navigate_via == 'set' %}selected{% endif %}>via set page</option>
+			</select>
+			<div class="form-check form-switch">
+				<input class="form-check-input" type="checkbox" name="navigate_in_site" {% if settings.navigate_in_site %}checked{% endif %}>
 			</div>
 		</div>
 	</div>
@@ -694,6 +757,13 @@ function saveSettings() {
 		auto_open_browser: form.querySelector('[name="auto_open_browser"]').checked,
 		show_console: form.querySelector('[name="show_console"]').checked,
 		auto_import_enabled: form.querySelector('[name="auto_import_enabled"]').checked,
+		refresh_mode: form.querySelector('[name="refresh_mode"]').value,
+		session_times: form.querySelector('[name="session_times"]').value.trim() || '08:00, 13:00',
+		session_jitter_min: intIn('session_jitter_min', 30, 0, 180),
+		session_gap_min: intIn('session_gap_min', 3, 0, 600),
+		session_gap_max: intIn('session_gap_max', 8, 0, 600),
+		navigate_in_site: form.querySelector('[name="navigate_in_site"]').checked,
+		navigate_via: form.querySelector('[name="navigate_via"]').value,
 		download_wait_min: parseInt(form.querySelector('[name="download_wait_min"]').value) || 5,
 		download_wait_max: parseInt(form.querySelector('[name="download_wait_max"]').value) || 10,
 		page_load_timeout: parseInt(form.querySelector('[name="page_load_timeout"]').value) || 30,

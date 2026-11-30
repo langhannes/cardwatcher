@@ -409,6 +409,151 @@ def get_already_downloaded():
         print(f"[WARNING] Could not check downloads folder: {e}")
     return downloaded
 
+HOME_URL = "https://www.cardmarket.com/en/"
+_SITE = "https://www.cardmarket.com/"
+
+# Set when the last download stopped at a block on a page passed on the way
+# (homepage / set page), not on the card itself: once that clears, there is
+# nothing to scrape, and the card has to be opened from there.
+_block_on_hop = False
+
+
+def block_was_on_hop():
+    return _block_on_hop
+
+
+def parent_url(url):
+    """The page a card is browsed from: its set page for singles
+    (/Products/Singles/<Set>), the category for sealed products."""
+    return url.rstrip('/').rsplit('/', 1)[0]
+
+
+def search_query(url):
+    """What a person would type into CardMarket's search for this card: the
+    product segment of the URL as words, card number included (OP14-112
+    rejoined, as the URL slug splits it), without the version suffix (-V2):
+    CardMarket writes that as "(V.2)" and the results list every version
+    anyway. The card itself is then opened by its exact URL from there."""
+    import re
+    name = url.rstrip('/').rsplit('/', 1)[-1]
+    name = re.sub(r'-V\d+$', '', name)
+    words = []
+    for w in (w for w in name.split('-') if w):
+        if (words and w.isdigit() and any(c.isdigit() for c in words[-1])
+                and any(c.isalpha() for c in words[-1])):
+            words[-1] += "-" + w          # OP14 + 112 -> OP14-112
+        else:
+            words.append(w)
+    return " ".join(words)
+
+
+def display_name(page_name):
+    """CardMarket's own name for the card, as stored on its page
+    ("Boa Hancock (OP14-112) (V.3)"): what finds it best in the search."""
+    import json
+    try:
+        with open(os.path.join(PAGES_DIR, page_name), encoding="utf-8") as f:
+            return (json.load(f).get("card") or "").strip()
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def search_url(url, query=None):
+    """The search of the card's own game (taken from its URL, since the
+    search only finds products of the game it is run in), or None if there
+    is nothing to search for. /en/<Game>/Products/Search?searchString=...
+    `query` is the display name; without one, words from the URL."""
+    from urllib.parse import quote_plus
+    q = (query or "").strip() or search_query(url)
+    if not q:
+        return None
+    rest = url[len(_SITE):].split('/')          # en, Game, Products, ...
+    if len(rest) < 3:
+        return None
+    return f"{_SITE}{rest[0]}/{rest[1]}/Products/Search?searchString={quote_plus(q)}"
+
+
+def _same_page(a, b):
+    return (a or "").split('?')[0].split('#')[0].rstrip('/') == b.split('?')[0].rstrip('/')
+
+
+def _count_request():
+    try:
+        from app import challenge_log
+        challenge_log.count_request()
+    except Exception:
+        pass
+
+
+def _follow(driver, url, timeout=30):
+    """Open `url` from the page the browser is on, the way clicking a link
+    does: the request carries that page as Referer and `Sec-Fetch-Site:
+    same-origin`. A pasted/typed URL (driver.get) carries neither, and
+    CardMarket rate-limits those. Waits until the new page has replaced the
+    old one."""
+    # The old document carries a mark; the new one won't.
+    driver.execute_script("window.__cwOld = true; window.location.href = arguments[0];", url)
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        time.sleep(0.5)
+        try:
+            if driver.execute_script(
+                    "return !window.__cwOld && document.readyState !== 'loading';"):
+                return
+        except WebDriverException:
+            continue
+
+
+def _hop(driver, url):
+    """Visit a page on the way to a card. Returns a block kind or None."""
+    global _block_on_hop
+    print(f"Via: {url}")
+    if (driver.current_url or "").startswith(_SITE):
+        _follow(driver, url)
+    else:
+        driver.get(url)
+    _count_request()
+    time.sleep(random.uniform(2, 4))
+    block = wait_for_auto_clear(driver, auto_clear_wait())
+    if block:
+        _block_on_hop = True
+    return block
+
+
+def open_card(driver, url, query=None):
+    """Get the browser onto a card's page. With navigate_in_site on, as a
+    person browsing would: the homepage when not on CardMarket yet (the one
+    direct visit), then - per navigate_via - a search for the card
+    ("search", default) or its set page when coming from another set
+    ("set"), then the card itself, each opened from the page before.
+    Returns a block kind if a page on the way was blocked, else None (the
+    card is loading)."""
+    if not get_setting('navigate_in_site', True):
+        driver.get(url)
+        return None
+    cur = driver.current_url or ""
+    if not cur.startswith(_SITE):
+        block = _hop(driver, HOME_URL)
+        if block:
+            return block
+        cur = driver.current_url or ""
+    via = None
+    if get_setting('navigate_via', 'search') == 'search':
+        via = search_url(url, query)
+    if via is None:                              # set page (or no search words)
+        parent = parent_url(url)
+        if cur.rstrip('/') != parent and parent_url(cur) != parent:
+            via = parent
+    if via:
+        block = _hop(driver, via)
+        if block:
+            return block
+        if _same_page(driver.current_url, url):
+            return None      # the search went straight to the product
+    _follow(driver, url)
+    return None
+
+
 def download_page_with_selenium(driver, page_name, counter, on_status=None):
     """
     Download a single CardMarket page using Selenium.
@@ -432,10 +577,15 @@ def download_page_with_selenium(driver, page_name, counter, on_status=None):
         print(f"URL: {page_link}")
         print(f"{'='*60}")
 
+        global _block_on_hop
+        _block_on_hop = False
         unminimize(driver)
 
-        # Navigate to the page
-        driver.get(page_link)
+        # Navigate to the page (from a CardMarket page, see open_card)
+        block = open_card(driver, page_link, display_name(page_name))
+        if block:
+            print(f"[BLOCKED] Cloudflare {block} on the way to the card - pausing")
+            return block
 
         # Wait for initial page load (random delay to appear more human)
         initial_wait = random.uniform(3, 6)
