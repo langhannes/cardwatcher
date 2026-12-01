@@ -703,11 +703,26 @@ class DownloadManager:
             # Denominator of the challenge rate (see challenge_log.stats).
             challenge_log.count_request()
 
-        if result in BLOCK_KINDS:
+        hops = 0
+        while result in BLOCK_KINDS:
             result, driver = self._handle_block(result, driver, kind, page_name,
                                                 file_name, counter)
             if result is None:
                 return driver  # requeued or stopped; nothing to record
+            if result != self.CONTINUE:
+                break
+            hops += 1
+            if hops > self.MAX_HOP_RETRIES or self._stop_requested:
+                # Blocked on the way again and again: back in line instead.
+                prio = self.PRIORITY_SINGLE if kind == "single" else self.PRIORITY_BULK
+                self._queue.put((prio, next(self._seq), kind, page_name))
+                return driver
+            self._status = DownloadStatus.RUNNING
+            self._current_page = base
+            print("[OK] Cleared on the way - continuing to the card")
+            result = download_page_with_selenium(driver, file_name, counter)
+            if result != "invalid_session":
+                challenge_log.count_request()
 
         if result == "invalid_session":
             # Restart and retry once by requeuing at the same priority.
@@ -741,13 +756,18 @@ class DownloadManager:
         self._schedule_next_bulk()
         return driver
 
+    # _after_clear's result when the block stood on a page on the way (the
+    # game page): the card itself still has to be opened, from that page.
+    CONTINUE = "continue"
+    MAX_HOP_RETRIES = 2
+
     def _after_clear(self, driver, kind, page_name, file_name, counter, prio, hop):
         """The block is gone. Scrape the card it was in front of - or, if it
-        stood on the homepage/search page on the way, open the card from
-        there: put it back at the head of the line (result None)."""
+        stood on a page on the way (game/search page), tell the caller to
+        open the card from there right away (CONTINUE): that is the second
+        half of the same visit, not a new download to space out."""
         if hop:
-            self._queue.put((prio, next(self._seq), kind, page_name))
-            return None, driver
+            return self.CONTINUE, driver
         return scrape_loaded_page(driver, file_name, counter), driver
 
     def _handle_block(self, block, driver, kind, page_name, file_name, counter):

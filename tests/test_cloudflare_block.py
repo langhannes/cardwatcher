@@ -820,7 +820,7 @@ def test_block_on_search_page_is_flagged_as_hop(nav, monkeypatch):
     assert d.visits == [("follow", sd.search_url(CARD))]     # card not requested
 
 
-def test_cleared_hop_block_requeues_card_instead_of_scraping(mgr, monkeypatch):
+def test_cleared_hop_block_continues_to_card_without_scraping(mgr, monkeypatch):
     calls, scraped = [], []
 
     def fake_download(d, name, c, **kw):
@@ -938,4 +938,38 @@ def test_session_groups_cards_by_game(mgr, monkeypatch, tmp_path):
     time_sleep(0.2)
     # oldest half (a, b, c), then one game after the other
     assert got == ["Pokemon_P_S_A_a.json", "Pokemon_P_S_A_c.json", "OnePiece_P_S_B_b.json"]
+
+
+def test_cleared_hop_continues_at_once_not_after_bulk_gap(mgr, monkeypatch):
+    """Game page challenged, auto-tap clears it: the card is opened right
+    away by the same job, not requeued behind the 5-10 min bulk gap."""
+    calls = []
+
+    def fake_download(d, name, c, **kw):
+        calls.append(name)
+        return BLOCK_CHALLENGE if len(calls) == 1 else "success"
+    monkeypatch.setattr(dm_module, "download_page_with_selenium", fake_download)
+    monkeypatch.setattr(dm_module, "block_was_on_hop", lambda: True)
+    monkeypatch.setattr(dm_module, "detect_block", lambda d: None)
+    monkeypatch.setattr(dm_module, "get_setting",
+                        lambda k, d=None: {"cf_auto_tap": False, "download_wait_min": 5,
+                                           "download_wait_max": 10}.get(k, d))
+    mgr.download_single_page("Card_Hop2")
+    assert _wait(lambda: "Card_Hop2" in mgr.get_status()["finished"])
+    assert calls == ["Card_Hop2.json", "Card_Hop2.json"]
+    assert mgr.get_status()["failed"] == 0
+
+
+def test_hop_blocked_again_and_again_goes_back_in_line(mgr, monkeypatch):
+    calls = []
+    monkeypatch.setattr(dm_module, "download_page_with_selenium",
+                        lambda d, name, c, **kw: calls.append(name) or BLOCK_CHALLENGE)
+    monkeypatch.setattr(dm_module, "block_was_on_hop", lambda: True)
+    monkeypatch.setattr(dm_module, "detect_block", lambda d: None)
+    monkeypatch.setattr(dm_module, "get_setting",
+                        lambda k, d=None: False if k == "cf_auto_tap" else d)
+    mgr.download_single_page("Card_Hop3")
+    # first try + MAX_HOP_RETRIES continues, then requeued (and tried again)
+    assert _wait(lambda: len(calls) >= 1 + dm_module.DownloadManager.MAX_HOP_RETRIES + 1)
+    mgr.stop()
 

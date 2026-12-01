@@ -627,7 +627,8 @@ def download_page_with_selenium(driver, page_name, counter, on_status=None):
         block = open_card(driver, page_link, display_name(page_name))
         if block:
             nav_log.write(driver, page_name, "open", _nav_steps, result=block)
-            print(f"[BLOCKED] Cloudflare {block} on the way to the card - pausing")
+            where = _nav_steps[-1][1] if _nav_steps else "?"
+            print(f"[BLOCKED] Cloudflare {block} on {where} (before the card) - pausing")
             return block
 
         # Wait for initial page load (random delay to appear more human)
