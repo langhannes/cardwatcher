@@ -24,6 +24,7 @@ import random
 import os
 from tqdm import tqdm
 from app.watcherbase import watcherbase
+from app import nav_log
 from app.config import PAGES_DIR, DOWNLOADS_DIR, IMAGES_DIR, get_setting
 
 
@@ -136,6 +137,12 @@ def create_browser():
 
         for arg in _NO_THROTTLE_ARGS:
             options.add_argument(arg)
+
+        # Network events for the navigation log (headers actually sent)
+        try:
+            nav_log.enable(options)
+        except Exception as e:
+            print(f"  Navigation log unavailable: {e}")
 
         # Park off-screen instead of minimizing (see OFFSCREEN_POS)
         browser_minimized = get_setting('browser_minimized', True)
@@ -485,12 +492,17 @@ def _count_request():
         pass
 
 
+# How the current card was reached: [("get"|"follow", url)] (navigation log)
+_nav_steps = []
+
+
 def _follow(driver, url, timeout=30):
     """Open `url` from the page the browser is on, the way clicking a link
     does: the request carries that page as Referer and `Sec-Fetch-Site:
     same-origin`. A pasted/typed URL (driver.get) carries neither, and
     CardMarket rate-limits those. Waits until the new page has replaced the
     old one."""
+    _nav_steps.append(("follow", url))
     # The old document carries a mark; the new one won't.
     driver.execute_script("window.__cwOld = true; window.location.href = arguments[0];", url)
     deadline = time.time() + timeout
@@ -511,6 +523,7 @@ def _hop(driver, url):
     if (driver.current_url or "").startswith(_SITE):
         _follow(driver, url)
     else:
+        _nav_steps.append(("get", url))
         driver.get(url)
     _count_request()
     time.sleep(random.uniform(2, 4))
@@ -547,6 +560,7 @@ def open_card(driver, url, query=None):
     Returns a block kind if a page on the way was blocked, else None (the
     card is loading)."""
     if not get_setting('navigate_in_site', True):
+        _nav_steps.append(("get", url))
         driver.get(url)
         return None
     mode = get_setting('navigate_via', 'game')
@@ -606,10 +620,13 @@ def download_page_with_selenium(driver, page_name, counter, on_status=None):
         global _block_on_hop
         _block_on_hop = False
         unminimize(driver)
+        nav_log.discard(driver)
+        del _nav_steps[:]
 
         # Navigate to the page (from a CardMarket page, see open_card)
         block = open_card(driver, page_link, display_name(page_name))
         if block:
+            nav_log.write(driver, page_name, "open", _nav_steps, result=block)
             print(f"[BLOCKED] Cloudflare {block} on the way to the card - pausing")
             return block
 
@@ -622,6 +639,7 @@ def download_page_with_selenium(driver, page_name, counter, on_status=None):
         # no retry — a blocked client that keeps requesting digs itself deeper.
         print("Checking for Cloudflare challenge...")
         block = wait_for_auto_clear(driver, auto_clear_wait())
+        nav_log.write(driver, page_name, "open", _nav_steps, result=block or "loaded")
         if block:
             print(f"[BLOCKED] Cloudflare {block} - pausing")
             return block
@@ -648,6 +666,7 @@ def scrape_loaded_page(driver, page_name, counter):
     """Save the CardMarket page the browser is already showing (after any
     Cloudflare check has cleared): load all listings, write the HTML, fetch
     the product image. Returns "success", "failed" or "invalid_session"."""
+    nav_log.write(driver, page_name, "after_clear")
     try:
         page_timeout = get_setting('page_load_timeout', 30)
 
