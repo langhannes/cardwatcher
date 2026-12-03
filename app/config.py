@@ -34,10 +34,17 @@ DEFAULT_SETTINGS = {
     # the cards (oldest first). "daily": one full refresh a day, paced by
     # download_wait_min/max, which in practice runs around the clock.
     "refresh_mode": "sessions",
-    "session_times": "08:00, 13:00",  # local start times, comma separated
+    # Three sessions, each a third of the cards. Over ~30 card pages in 6-9
+    # minutes, Cloudflare answers 429 "Access denied" (Retry-After 900); at
+    # 25-40 s apart a session stays near 15 cards per 10 minutes.
+    "session_times": "08:00, 11:30, 15:00",  # local start times, comma separated
     "session_jitter_min": 30,       # random +/- minutes on each start
-    "session_gap_min": 3,           # s between cards within a session
-    "session_gap_max": 8,
+    "session_gap_min": 25,          # s between cards within a session
+    "session_gap_max": 40,
+    # On a 429 with Retry-After: wait that long plus this margin, then go on
+    # at half speed (once per run; a second 429 waits for Resume as before).
+    "rate_limit_auto_wait": True,
+    "rate_limit_margin_min": 5,
     "last_session_key": "",         # Internal: last session slot run ("YYYY-MM-DD#i")
     # Reach each card from a CardMarket page (homepage, then its set page) the
     # way a click would, instead of opening its URL directly: CardMarket

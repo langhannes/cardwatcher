@@ -973,3 +973,81 @@ def test_hop_blocked_again_and_again_goes_back_in_line(mgr, monkeypatch):
     assert _wait(lambda: len(calls) >= 1 + dm_module.DownloadManager.MAX_HOP_RETRIES + 1)
     mgr.stop()
 
+
+
+# --- rate limit (429 with Retry-After) ----------------------------------------
+
+def _rate_limited(monkeypatch, results, retry=1):
+    calls, pushes = [], []
+
+    def fake_download(d, name, c, **kw):
+        calls.append(name)
+        return results[min(len(calls), len(results)) - 1]
+    monkeypatch.setattr(dm_module, "download_page_with_selenium", fake_download)
+    monkeypatch.setattr(dm_module, "detect_block", lambda d: BLOCK_DENIED)
+    monkeypatch.setattr(dm_module, "last_retry_after", lambda: retry)
+    monkeypatch.setattr(dm_module, "_push_notify", lambda *a, **kw: pushes.append(kw))
+    vals = {"rate_limit_margin_min": 0, "cf_alert_sound": False}
+    monkeypatch.setattr(dm_module, "get_setting", lambda k, d=None: vals.get(k, d))
+    return calls, pushes, vals
+
+
+def test_rate_limit_is_waited_out_then_continues_at_half_speed(mgr, monkeypatch):
+    calls, pushes, _ = _rate_limited(monkeypatch, [BLOCK_DENIED, "success"])
+    mgr.download_single_page("Card_R")
+    assert _wait(lambda: "Card_R" in mgr.get_status()["finished"], timeout=10)
+    assert len(calls) == 2                       # retried by itself, no Resume
+    assert pushes and pushes[0].get("auto_resume_at")
+
+
+def test_second_rate_limit_in_a_run_waits_for_resume(mgr, monkeypatch):
+    calls, _, _ = _rate_limited(monkeypatch, [BLOCK_DENIED, BLOCK_DENIED, "success"])
+    mgr.download_single_page("Card_R2")
+    assert _wait(lambda: mgr.get_status()["status"] == "blocked", timeout=10)
+    time_sleep(0.2)
+    assert len(calls) == 2
+    assert mgr.resume()["success"] is True
+    assert _wait(lambda: "Card_R2" in mgr.get_status()["finished"])
+
+
+def test_rate_limit_without_retry_after_waits_for_user(mgr, monkeypatch):
+    calls, _, _ = _rate_limited(monkeypatch, [BLOCK_DENIED, "success"], retry=None)
+    mgr.download_single_page("Card_R3")
+    assert _wait(lambda: mgr.get_status()["status"] == "blocked")
+    time_sleep(0.3)
+    assert len(calls) == 1
+
+
+def test_rate_limit_auto_wait_can_be_switched_off(mgr, monkeypatch):
+    calls, _, vals = _rate_limited(monkeypatch, [BLOCK_DENIED, "success"])
+    vals["rate_limit_auto_wait"] = False
+    mgr.download_single_page("Card_R4")
+    assert _wait(lambda: mgr.get_status()["status"] == "blocked")
+    time_sleep(0.3)
+    assert len(calls) == 1
+
+
+def test_retry_after_read_from_last_429():
+    import app.selenium_downloader as sd
+    sd._retry_after = None
+    sd._note_retry_after([{"status": 200, "response": {}},
+                          {"status": 429, "response": {"retry-after": "900"}}])
+    assert sd.last_retry_after() == 900
+    sd._note_retry_after([{"status": 429, "response": {}}])
+    assert sd.last_retry_after() is None
+
+
+def test_session_gap_doubles_after_a_rate_limit(mgr, monkeypatch):
+    monkeypatch.setattr(dm_module, "get_setting",
+                        lambda k, d=None: {"session_gap_min": 10, "session_gap_max": 10}.get(k, d))
+    mgr._session_active, mgr._not_before = True, 0.0
+    mgr._gap_factor = 2.0
+    import time as _t
+    mgr._schedule_next_bulk()
+    assert 19 <= mgr._next_bulk_time - _t.time() <= 21
+
+
+def test_relaxed_session_defaults():
+    from app.config import DEFAULT_SETTINGS as D
+    assert len(D["session_times"].split(",")) == 3
+    assert D["session_gap_min"] >= 20 and D["rate_limit_auto_wait"] is True

@@ -494,6 +494,24 @@ def _count_request():
 
 # How the current card was reached: [("get"|"follow", url)] (navigation log)
 _nav_steps = []
+# Retry-After (s) of the last page request, when it was a 429; else None
+_retry_after = None
+
+
+def last_retry_after():
+    """Seconds CardMarket asked to wait on the last 429, or None."""
+    return _retry_after
+
+
+def _note_retry_after(docs):
+    global _retry_after
+    for d in reversed(docs or []):
+        if d.get("status") == 429:
+            try:
+                _retry_after = int((d.get("response") or {}).get("retry-after"))
+            except (TypeError, ValueError):
+                _retry_after = None
+            return
 
 
 def _follow(driver, url, timeout=30):
@@ -617,8 +635,9 @@ def download_page_with_selenium(driver, page_name, counter, on_status=None):
         print(f"URL: {page_link}")
         print(f"{'='*60}")
 
-        global _block_on_hop
+        global _block_on_hop, _retry_after
         _block_on_hop = False
+        _retry_after = None
         unminimize(driver)
         nav_log.discard(driver)
         del _nav_steps[:]
@@ -626,7 +645,7 @@ def download_page_with_selenium(driver, page_name, counter, on_status=None):
         # Navigate to the page (from a CardMarket page, see open_card)
         block = open_card(driver, page_link, display_name(page_name))
         if block:
-            nav_log.write(driver, page_name, "open", _nav_steps, result=block)
+            _note_retry_after(nav_log.write(driver, page_name, "open", _nav_steps, result=block))
             where = _nav_steps[-1][1] if _nav_steps else "?"
             print(f"[BLOCKED] Cloudflare {block} on {where} (before the card) - pausing")
             return block
@@ -640,7 +659,8 @@ def download_page_with_selenium(driver, page_name, counter, on_status=None):
         # no retry — a blocked client that keeps requesting digs itself deeper.
         print("Checking for Cloudflare challenge...")
         block = wait_for_auto_clear(driver, auto_clear_wait())
-        nav_log.write(driver, page_name, "open", _nav_steps, result=block or "loaded")
+        _note_retry_after(nav_log.write(driver, page_name, "open", _nav_steps,
+                                        result=block or "loaded"))
         if block:
             print(f"[BLOCKED] Cloudflare {block} - pausing")
             return block

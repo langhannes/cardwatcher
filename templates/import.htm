@@ -231,7 +231,7 @@ html.dark .cf-stats { --cf-bar: #6ea8fe; --cf-grid: #333a42; --cf-ink: #e3e6ea; 
 			<div class="setting-description">When sessions start, comma separated (24 h). A session missed while the app was closed still runs up to 3 hours late.</div>
 		</div>
 		<div class="setting-control">
-			<input type="text" class="form-control form-control-sm" name="session_times" value="{{ settings.session_times }}" placeholder="08:00, 13:00" style="width: 140px;">
+			<input type="text" class="form-control form-control-sm" name="session_times" value="{{ settings.session_times }}" placeholder="08:00, 11:30, 15:00" style="width: 170px;">
 		</div>
 	</div>
 
@@ -249,13 +249,26 @@ html.dark .cf-stats { --cf-bar: #6ea8fe; --cf-grid: #333a42; --cf-ink: #e3e6ea; 
 	<div class="setting-row">
 		<div class="setting-info">
 			<div class="setting-label">Pause Between Cards in a Session</div>
-			<div class="setting-description">Random pause after each card within a session (seconds)</div>
+			<div class="setting-description">Random pause after each card within a session (seconds). Around 30 cards in 6&ndash;9 minutes, CardMarket answers &ldquo;Access denied&rdquo; for 15 minutes.</div>
 		</div>
 		<div class="setting-control d-flex align-items-center gap-2 justify-content-end">
 			<input type="number" class="form-control form-control-sm" name="session_gap_min" value="{{ settings.session_gap_min }}" min="0" max="600" style="width: 70px;">
 			<span>to</span>
 			<input type="number" class="form-control form-control-sm" name="session_gap_max" value="{{ settings.session_gap_max }}" min="0" max="600" style="width: 70px;">
 			<span>sec</span>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Wait Out Rate Limits</div>
+			<div class="setting-description">When CardMarket answers 429 with a wait time, sit it out plus this margin, then continue the run at half speed. A second one in the same run waits for you.</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end">
+			<div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="rate_limit_auto_wait" {% if settings.rate_limit_auto_wait %}checked{% endif %}></div>
+			<span>+</span>
+			<input type="number" class="form-control form-control-sm" name="rate_limit_margin_min" value="{{ settings.rate_limit_margin_min }}" min="0" max="120" style="width: 70px;">
+			<span>min</span>
 		</div>
 	</div>
 
@@ -660,10 +673,12 @@ function saveImportSettings() {
 	const settings = {
 		auto_import_enabled: form.querySelector('[name="auto_import_enabled"]').checked,
 		refresh_mode: form.querySelector('[name="refresh_mode"]').value,
-		session_times: form.querySelector('[name="session_times"]').value.trim() || '08:00, 13:00',
+		session_times: form.querySelector('[name="session_times"]').value.trim() || '08:00, 11:30, 15:00',
 		session_jitter_min: intIn('session_jitter_min', 30, 0, 180),
-		session_gap_min: intIn('session_gap_min', 3, 0, 600),
-		session_gap_max: intIn('session_gap_max', 8, 0, 600),
+		session_gap_min: intIn('session_gap_min', 25, 0, 600),
+		session_gap_max: intIn('session_gap_max', 40, 0, 600),
+		rate_limit_auto_wait: form.querySelector('[name="rate_limit_auto_wait"]').checked,
+		rate_limit_margin_min: intIn('rate_limit_margin_min', 5, 0, 120),
 		navigate_in_site: form.querySelector('[name="navigate_in_site"]').checked,
 		navigate_via: form.querySelector('[name="navigate_via"]').value,
 		download_wait_min: parseInt(form.querySelector('[name="download_wait_min"]').value) || 5,

@@ -32,6 +32,7 @@ from app.selenium_downloader import (
     park_window,
     unminimize,
     block_was_on_hop,
+    last_retry_after,
     BLOCK_CHALLENGE,
     BLOCK_DENIED,
     BLOCK_LOGIN,
@@ -92,6 +93,10 @@ class DownloadManager:
         # stamp last_auto_finished when the batch completes.
         self._full_refresh_active = False
         self._session_active = False  # pacing: seconds apart, not minutes
+        # After an automatic wait out of a 429: slower pace, and no second
+        # automatic wait in the same run.
+        self._gap_factor = 1.0
+        self._rate_waited = False
 
         # Progress tracking for the current active session
         self._completed_pages = 0
@@ -521,6 +526,8 @@ class DownloadManager:
         already_downloaded = get_already_downloaded()
         limit = -(-len(page_files) // share) if share > 1 else None
         self._session_active = share > 1
+        self._gap_factor = 1.0
+        self._rate_waited = False
         if self._session_active:  # a session starts right away, not after a long wait
             self._next_bulk_time = max(time.time(), getattr(self, "_not_before", 0.0))
         picked = []
@@ -590,7 +597,7 @@ class DownloadManager:
         if getattr(self, "_session_active", False):
             # Within a session: like opening one search result after another.
             lo, hi = self._session_gap()
-            gap = random.uniform(lo, hi)
+            gap = random.uniform(lo, hi) * getattr(self, "_gap_factor", 1.0)
         else:
             wait_min = get_setting('download_wait_min', 5)
             wait_max = get_setting('download_wait_max', 10)
@@ -604,7 +611,7 @@ class DownloadManager:
                 return max(0.0, min(600.0, float(get_setting(key, default))))
             except (TypeError, ValueError):
                 return float(default)
-        a, b = num('session_gap_min', 3), num('session_gap_max', 8)
+        a, b = num('session_gap_min', 25), num('session_gap_max', 40)
         return min(a, b), max(a, b)
 
     def _worker_loop(self):
@@ -822,6 +829,12 @@ class DownloadManager:
             if self._stop_requested:
                 outcome = "stopped"
                 return None, driver
+            wait = self._rate_limit_wait(block)
+            if wait:
+                outcome = self._wait_out_rate_limit(wait, block, base)
+                if outcome in ("waited", "resumed"):
+                    self._queue.put((prio, next(self._seq), kind, page_name))
+                return None, driver
             self._status = DownloadStatus.BLOCKED
             if block == BLOCK_CHALLENGE:
                 bring_to_front(driver)
@@ -890,6 +903,49 @@ class DownloadManager:
             self._next_bulk_time += extra * 60
             self._not_before = self._next_bulk_time
 
+    def _rate_limit_wait(self, block):
+        """Seconds to wait out a 429 on our own, or 0 to wait for the user:
+        only for a rate limit that said how long (Retry-After), once per run."""
+        if block not in (BLOCK_DENIED, BLOCK_LOGIN) or self._rate_waited:
+            return 0
+        if not get_setting('rate_limit_auto_wait', True):
+            return 0
+        retry = last_retry_after()
+        if not retry or retry <= 0:
+            return 0
+        try:
+            margin = max(0.0, min(120.0, float(get_setting('rate_limit_margin_min', 5))))
+        except (TypeError, ValueError):
+            margin = 5.0
+        return min(retry, 6 * 3600) + margin * 60
+
+    def _wait_out_rate_limit(self, wait, block, base):
+        """Sit out a 429 without requesting anything, then carry on at half
+        speed. Resume cuts the wait short, Stop ends it."""
+        self._rate_waited = True
+        self._gap_factor = 2.0
+        until = time.time() + wait
+        challenge_log.record("rate_wait", episode=self._episode, kind=block,
+                             retry_after=last_retry_after(), secs=round(wait))
+        _push_notify(block, base, auto_resume_at=until)
+        print(f"[RATE LIMIT] CardMarket asked to wait - pausing {wait / 60:.0f} min, "
+              "then continuing at half speed")
+        self._status = DownloadStatus.WAITING
+        while True:
+            if self._stop_requested:
+                return "stopped"
+            if self._resume_requested:
+                self._resume_requested = False
+                return "resumed"
+            remaining = until - time.time()
+            if remaining <= 0:
+                self._wait_remaining = 0
+                self._status = DownloadStatus.RUNNING
+                return "waited"
+            self._current_page = f"Rate limited by CardMarket - continuing in {remaining / 60:.0f} min"
+            self._wait_remaining = int(remaining)
+            time.sleep(1)
+
     def _go_idle(self):
         """Reset the active-session counters and return to idle."""
         self._status = DownloadStatus.IDLE
@@ -907,6 +963,8 @@ class DownloadManager:
         self._finished_names = []
         self._full_refresh_active = False
         self._session_active = False
+        self._gap_factor = 1.0
+        self._rate_waited = False
 
 
 def _quiet_quit(driver):
@@ -925,7 +983,7 @@ def _alert_sound():
         pass
 
 
-def _push_notify(block, page):
+def _push_notify(block, page, auto_resume_at=None):
     """Optional phone push via ntfy (https://ntfy.sh or self-hosted).
 
     Off unless the user has set `ntfy_topic`. Browser notifications can't
@@ -947,7 +1005,13 @@ def _push_notify(block, page):
     else:
         title = "CardWatcher: access denied"
         body = f"Cloudflare is refusing access (at {page}). Scraping paused."
-    headers = {'Title': title, 'Priority': 'high', 'Tags': 'warning'}
+    priority = 'high'
+    if auto_resume_at:
+        title = "CardWatcher: rate limited"
+        body = (f"CardMarket asked to slow down (at {page}). Continuing by itself at "
+                f"{time.strftime('%H:%M', time.localtime(auto_resume_at))}, at half speed.")
+        priority = 'default'
+    headers = {'Title': title, 'Priority': priority, 'Tags': 'warning'}
     if app_url:
         headers['Click'] = app_url
 
