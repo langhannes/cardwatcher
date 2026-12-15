@@ -73,6 +73,44 @@ CardWatcher
 	font-size: 12px;
 	padding: 1px 4px;
 }
+/* A listing corrected by hand (see the listing editor below). */
+.edited-badge {
+	display: inline-block;
+	flex: 0 0 auto;
+	padding: 0 5px;
+	border-radius: 3px;
+	border: 1px solid #6f42c1;
+	color: #6f42c1;
+	font-size: 11px;
+	line-height: 14px;
+	white-space: nowrap;
+	cursor: help;
+}
+.listing-editor {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 12px;
+	align-items: flex-end;
+	padding: 8px 10px;
+	margin: 2px 0 6px;
+	border: 1px solid #6f42c1;
+	border-radius: 6px;
+	font-size: 12px;
+}
+.listing-editor label {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 0;
+}
+.listing-editor input, .listing-editor select {
+	font-size: 12px;
+	padding: 1px 4px;
+}
+.listing-editor .le-parsed {
+	color: #6f42c1;
+	font-size: 10px;
+}
 
 /* The card-art panel (#image) has a fixed 376px height from CardMarket's CSS.
    In the flex layout the raw image isn't bound to it and spills past its border,
@@ -2340,6 +2378,156 @@ CardWatcher
 		}
 		event.preventDefault();
 		link.replaceWith(buildEditor(link));
+	});
+})();
+
+// ---------------------------------------------------------------------------
+// Listing editing
+//
+// Corrects what the import read for a listing: a price typed per playset, a
+// wrong language or condition flag, a stack size that is really one copy. The
+// server keeps what CardMarket showed next to each correction, so the next
+// import still recognises the listing, and the correction holds until the
+// seller changes that field themselves.
+// ---------------------------------------------------------------------------
+(function() {
+	var PAGE_NAME = {{ canonical_name|tojson }};
+	var LANGUAGES = {{ market_language_choices|tojson }};
+	var CONDITIONS = ['MT', 'NM', 'EX', 'GD', 'LP', 'PL', 'PO'];
+	var TRISTATE = [[2, 'Unknown'], [0, 'No'], [1, 'Yes']];
+
+	function el(tag, attrs, text) {
+		var node = document.createElement(tag);
+		for (var k in (attrs || {})) node.setAttribute(k, attrs[k]);
+		if (text !== undefined) node.textContent = text;
+		return node;
+	}
+
+	function options(select, values, current) {
+		values.forEach(function(v) {
+			var value = Array.isArray(v) ? v[0] : v;
+			var opt = el('option', {value: value}, Array.isArray(v) ? v[1] : v);
+			if (String(value) === String(current)) opt.selected = true;
+			select.appendChild(opt);
+		});
+		if (select.value !== String(current) && current !== '' && current !== null) {
+			// A value outside the list (an unusual language) stays selectable.
+			var extra = el('option', {value: current}, current);
+			extra.selected = true;
+			select.appendChild(extra);
+		}
+		return select;
+	}
+
+	function field(editor, data, name, label, input) {
+		var wrap = el('label');
+		wrap.appendChild(el('span', {}, label));
+		input.dataset.field = name;
+		wrap.appendChild(input);
+		if (name in data.parsed) {
+			var parsed = data.parsed[name];
+			if (name === 'first_ed' || name === 'reverse_holo') {
+				parsed = {0: 'No', 1: 'Yes', 2: 'Unknown'}[parsed];
+			}
+			wrap.appendChild(el('span', {'class': 'le-parsed'}, 'CardMarket: ' + parsed));
+		}
+		editor.appendChild(wrap);
+	}
+
+	function post(body, button) {
+		button.disabled = true;
+		body.canonical_name = PAGE_NAME;
+		fetch('/api/listing/edit', {
+			method: 'POST',
+			headers: {'Content-Type': 'application/json'},
+			body: JSON.stringify(body)
+		})
+		.then(function(response) { return response.json(); })
+		.then(function(result) {
+			if (!result.success) {
+				alert('Could not save listing: ' + (result.message || 'unknown error'));
+				button.disabled = false;
+				return;
+			}
+			// Price, stock and the filter classes all depend on these fields.
+			window.location.reload();
+		})
+		.catch(function(error) {
+			alert('Error: ' + error);
+			button.disabled = false;
+		});
+	}
+
+	function buildEditor(data) {
+		var editor = el('div', {'class': 'listing-editor'});
+
+		field(editor, data, 'price', 'Price (€)',
+			el('input', {type: 'number', step: '0.01', min: '0.01', value: data.price, style: 'width: 6rem'}));
+		var qty = el('input', {type: 'number', step: '1', min: '1', value: data.quantity, style: 'width: 4.5rem'});
+		if (data.ended) {
+			qty.disabled = true;
+			qty.title = 'An ended listing has no quantity';
+		}
+		field(editor, data, 'quantity', 'Quantity', qty);
+		field(editor, data, 'condition', 'Condition', options(el('select'), CONDITIONS, data.condition));
+		field(editor, data, 'language', 'Language', options(el('select'), LANGUAGES, data.language));
+		field(editor, data, 'first_ed', '1st edition', options(el('select'), TRISTATE, data.first_ed));
+		field(editor, data, 'reverse_holo', 'Reverse holo', options(el('select'), TRISTATE, data.reverse_holo));
+		field(editor, data, 'comment', 'Comment',
+			el('input', {type: 'text', value: data.comment, style: 'width: 16rem'}));
+
+		var buttons = el('div', {'class': 'd-flex gap-1'});
+		var save = el('button', {type: 'button', 'class': 'btn btn-sm btn-success py-0 px-2'}, 'Save');
+		var cancel = el('button', {type: 'button', 'class': 'btn btn-sm btn-outline-primary py-0 px-2'}, 'Cancel');
+		buttons.appendChild(save);
+		buttons.appendChild(cancel);
+		if (Object.keys(data.parsed).length) {
+			var reset = el('button', {type: 'button', 'class': 'btn btn-sm btn-outline-danger py-0 px-2',
+				title: 'Undo every correction and show what CardMarket shows'}, 'Reset to CardMarket');
+			reset.addEventListener('click', function() {
+				post({row: data.row, reset: true}, reset);
+			});
+			buttons.appendChild(reset);
+		}
+		editor.appendChild(buttons);
+
+		cancel.addEventListener('click', function() { editor.remove(); });
+		save.addEventListener('click', function() {
+			// Only send what changed, so an untouched field never becomes a
+			// "correction" that pins it against the seller's next change.
+			var fields = {};
+			editor.querySelectorAll('[data-field]').forEach(function(input) {
+				if (input.disabled) return;
+				var name = input.dataset.field;
+				var value = input.value;
+				var current = data[name];
+				var changed = (name === 'price') ? parseFloat(value) !== current
+					: (name === 'quantity' || name === 'first_ed' || name === 'reverse_holo') ? parseInt(value, 10) !== current
+					: value !== current;
+				if (changed) fields[name] = value;
+			});
+			if (!Object.keys(fields).length) {
+				editor.remove();
+				return;
+			}
+			post({row: data.row, fields: fields}, save);
+		});
+		return editor;
+	}
+
+	document.addEventListener('click', function(event) {
+		var link = event.target.closest('.edit-listing-btn');
+		if (!link) {
+			return;
+		}
+		event.preventDefault();
+		var row = link.closest('.article-row');
+		var next = row.nextElementSibling;
+		if (next && next.classList.contains('listing-editor')) {
+			next.remove();
+			return;
+		}
+		row.after(buildEditor(JSON.parse(link.dataset.listing)));
 	});
 })();
 </script>

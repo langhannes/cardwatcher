@@ -270,29 +270,43 @@ class Page:
             new_listing.canonical_name = self.canonical_name
             # Provisionally the whole stack is new supply; if the loop below finds
             # this listing already existed, it is backed out down to the delta.
-            self.inserted += new_listing.quantity
+            # Remembered because a carried-over quantity correction can change
+            # new_listing.quantity before it is backed out.
+            provisional_quantity = new_listing.quantity
+            self.inserted += provisional_quantity
 
-            # check if the listing was there before
+            # check if the listing was there before. Matched on what CardMarket
+            # showed (parsed), not on a user correction: the import only ever
+            # sees the former, and a corrected language must not turn the next
+            # import into "one listing sold, one new listing".
             for listing in self.listings:
                 if (    listing.seller.name == page.listings[0].seller.name
-                        and listing.language == page.listings[0].language
-                        and listing.condition == page.listings[0].condition
-                        and (listing.first_ed == page.listings[0].first_ed or listing.first_ed == 2)
-                        and (listing.reverse_holo == page.listings[0].reverse_holo or listing.reverse_holo == 2)
+                        and listing.parsed('language') == page.listings[0].language
+                        and listing.parsed('condition') == page.listings[0].condition
+                        and (listing.parsed('first_ed') == page.listings[0].first_ed or listing.parsed('first_ed') == 2)
+                        and (listing.parsed('reverse_holo') == page.listings[0].reverse_holo or listing.parsed('reverse_holo') == 2)
                         and _grade_compatible(listing, page.listings[0])):
                     # we have found an older first date and the listing is not new
                     new_listing.first_date = listing.first_date
                     new_listing.new = False
 
+                    # Re-apply manual corrections CardMarket still agrees with
+                    # (a quantity one only while the listing was live). Done
+                    # first so the price/quantity comparisons below run on
+                    # effective values: a held correction is no change, and a
+                    # dropped one is measured from what was believed before.
+                    new_listing.carry_overrides_from(
+                        listing, skip=('quantity',) if listing.ended else ())
+
                     # check if the price has changed
                     new_listing.previous_prices = listing.previous_prices
-                    if (listing.price != page.listings[0].price):
+                    if (listing.price != new_listing.price):
                         new_listing.price_is_new = True
                         new_listing.previous_prices.append((listing.price,listing.date))
 
                     # check if the quantity has changed
                     new_listing.previous_quantities = listing.previous_quantities[:]
-                    new_listing.quantity_change = page.listings[0].quantity - listing.quantity
+                    new_listing.quantity_change = new_listing.quantity - listing.quantity
                     if new_listing.quantity_change != 0:
                         new_listing.previous_quantities.append((listing.quantity, listing.date))
 
@@ -309,14 +323,14 @@ class Page:
 
                     # check if the listing had ended before
                     if listing.ended:
-                        new_listing.comment = "RELISTED! " + page.listings[0].comment
+                        new_listing.comment = "RELISTED! " + new_listing.comment
                     # if not, it was there before and not actually inserted. Only
                     # the change in stack size is item flow: a seller going 40 -> 37
                     # sold 3 items, and going 40 -> 45 added 5. Backing out the full
                     # quantity and re-adding just the delta keeps
                     # available == previous_available + inserted - sold.
                     else:
-                        self.inserted -= new_listing.quantity
+                        self.inserted -= provisional_quantity
                         if new_listing.quantity_change > 0:
                             self.inserted += new_listing.quantity_change
                         elif new_listing.quantity_change < 0:
@@ -354,15 +368,19 @@ class Page:
             new_listing.canonical_name = self.canonical_name
             # preserve archived status
             new_listing.archived = self.listings[0].archived
+            # Corrections stay with the ended listing (its price feeds sold
+            # averages), except quantity: an ended listing's quantity is 0.
+            new_listing.overrides = {f: dict(o) for f, o in self.listings[0].overrides.items()
+                                     if f != 'quantity'}
             # if the new page only has listings from germany, we don't want to show listings from other countries as ended
             if (page.only_germany
                 and location_to_english.get(new_listing.seller.country, new_listing.seller.country) !=  "Item location: Germany"):
                 new_listing.ended = self.listings[0].ended
             # otherwise, if the language of the old listing is not in the new set of chosen languages, don't show it as ended, either
-            elif language_to_english.get(new_listing.language, new_listing.language) not in page.languages:
+            elif language_to_english.get(self.listings[0].parsed('language'), self.listings[0].parsed('language')) not in page.languages:
                 new_listing.ended = self.listings[0].ended
             # if the user did not load all listings, don't let listings end that have a higher price than the last listing.
-            elif page.loadMoreButton and self.listings[0].price >= highest_price:
+            elif page.loadMoreButton and self.listings[0].parsed('price') >= highest_price:
                 new_listing.ended = self.listings[0].ended
             else:
                 new_listing.ended = True
@@ -462,6 +480,34 @@ class Page:
         listing.grade = float(grade) if (company and grade is not None) else None
         listing.grade_source = 'manual'
         print(f"set_listing_grade | listing {index} -> {listing.grade_label() or 'not graded'}")
+        self.save()
+        return True
+
+    def set_listing_fields(self, index, fields):
+        """Correct a listing's fields by hand (see Listing.set_field).
+
+        ``fields`` is already validated by the caller. Returns False for a bad
+        index. Stock is recomputed because a quantity correction changes it.
+        """
+        if not (0 <= index < len(self.listings)):
+            return False
+        listing = self.listings[index]
+        for field, value in fields.items():
+            listing.set_field(field, value)
+        print(f"set_listing_fields | listing {index} -> {fields}")
+        self.recompute_available()
+        self.save()
+        return True
+
+    def reset_listing_fields(self, index):
+        """Drop every manual correction on a listing, restoring the parsed values."""
+        if not (0 <= index < len(self.listings)):
+            return False
+        listing = self.listings[index]
+        for field in list(listing.overrides):
+            listing.set_field(field, listing.parsed(field))
+        print(f"reset_listing_fields | listing {index}")
+        self.recompute_available()
         self.save()
         return True
 

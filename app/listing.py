@@ -4,6 +4,7 @@ from app.grading_libraries import COMPANY_COLORS, format_grade, grade_slug, pars
 import math
 import time
 import json
+import html
 
 
 def tooltip_label(tag):
@@ -28,6 +29,13 @@ class Seller:
     def __init__(self):
         self.name = ""
         self.country = ""
+
+# Fields the user can correct by hand from the card page. Seller and dates are
+# left out: they are identity and timeline, not data CardMarket could have got
+# wrong. The grade has its own editor (and its own 'manual' source).
+EDITABLE_FIELDS = ('price', 'quantity', 'condition', 'language',
+                   'first_ed', 'reverse_holo', 'comment')
+
 
 class Listing:
 
@@ -81,6 +89,45 @@ class Listing:
         # where the grade came from: None, 'auto' (parsed) or 'manual' (the user
         # corrected it, so re-imports must not overwrite it)
         self.grade_source = None
+        # Manual corrections: field -> {"parsed": what CardMarket showed when the
+        # edit was made, "value": what the user set}. The field itself always
+        # holds the effective (corrected) value, so every metric reads it as is.
+        # The parsed value is kept because it is what the *next* import will see:
+        # update_page matches on it, and drops the correction once CardMarket
+        # shows something different (the seller changed the listing, so the
+        # live value is newer than the correction).
+        self.overrides = {}
+
+    def parsed(self, field):
+        """The value CardMarket showed for ``field``, ignoring any correction."""
+        override = self.overrides.get(field)
+        return override['parsed'] if override else getattr(self, field)
+
+    def set_field(self, field, value):
+        """Correct ``field`` by hand. Setting it back to the parsed value clears
+        the correction."""
+        parsed = self.parsed(field)
+        if value == parsed:
+            self.overrides.pop(field, None)
+        else:
+            self.overrides[field] = {'parsed': parsed, 'value': value}
+        setattr(self, field, value)
+
+    def carry_overrides_from(self, old, skip=()):
+        """Re-apply ``old``'s corrections to this freshly parsed listing.
+
+        A correction survives only while CardMarket still shows the value it
+        corrected; first_ed/reverse_holo parsed as 2 (unknown) match anything,
+        as they do in the listing match itself.
+        """
+        for field, override in old.overrides.items():
+            if field in skip:
+                continue
+            current = getattr(self, field)
+            if (current == override['parsed']
+                    or (field in ('first_ed', 'reverse_holo') and override['parsed'] == 2)):
+                self.overrides[field] = {'parsed': current, 'value': override['value']}
+                setattr(self, field, override['value'])
 
     def is_graded(self):
         """True when this listing is a professionally graded slab.
@@ -209,7 +256,8 @@ class Listing:
             'archived': self.archived,
             'grade_company': self.grade_company,
             'grade': self.grade,
-            'grade_source': self.grade_source
+            'grade_source': self.grade_source,
+            'overrides': self.overrides
         }
 
     def from_json(self, data):
@@ -264,6 +312,7 @@ class Listing:
         grade_val = data.get('grade', None)
         self.grade = float(grade_val) if grade_val is not None else None
         self.grade_source = data.get('grade_source', None)
+        self.overrides = data.get('overrides') or {}
 
     def parse_from_row(self,row):
         self.seller.name = row.find('span',attrs={'class':'seller-name'}).find('a').text
@@ -399,6 +448,23 @@ class Listing:
                             ";\" title=\"Graded " + grade_label + "\">" +
                             grade_label + "</span>")
 
+        # Marks a row the user has corrected by hand; the tooltip names each
+        # field with what CardMarket shows, so a correction is never invisible.
+        edited_marker = ""
+        if self.overrides:
+            edited_marker = ("<span class=\"edited-badge me-1\" title=\"" +
+                             html.escape("Edited by hand (CardMarket shows: " + "; ".join(
+                                 f"{f.replace('_', ' ')} {o['parsed']}" for f, o in self.overrides.items()) + ")") +
+                             "\">edited</span>")
+        edit_data = {
+            'row': self.row_number, 'ended': self.ended,
+            'price': self.price, 'quantity': self.quantity,
+            'condition': self.condition, 'language': self.language,
+            'first_ed': self.first_ed, 'reverse_holo': self.reverse_holo,
+            'comment': self.comment,
+            'parsed': {f: o['parsed'] for f, o in self.overrides.items()},
+        }
+
         reverse_holo_marker = ""
         reverse_holo_hider = "none"
         if self.reverse_holo == 1:
@@ -470,6 +536,7 @@ class Listing:
                                             "<div class=\"product-comments me-1 col\">" + \
                                                 "<div class=\"w-100 d-flex align-items-center\">" + \
                                                     grade_marker + \
+                                                    edited_marker + \
                                                     "<span class=\"d-block text-truncate text-muted fst-italic small\" title=\"" + \
                                                         self.comment.replace('"', '&quot;') + \
                                                     "\">" + \
@@ -503,6 +570,10 @@ class Listing:
                                 "</div>" + \
                             "</div>" + \
                             "<div class=\"col-auto d-flex align-items-center\">" +\
+                                    "<a href=\"#\" class=\"edit-listing-btn me-1\" title=\"Edit listing (price, quantity, condition, ...)\"" +\
+                                    " data-listing=\"" + html.escape(json.dumps(edit_data)) + "\">" +\
+                                    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#666\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><line x1=\"4\" y1=\"21\" x2=\"4\" y2=\"14\"/><line x1=\"4\" y1=\"10\" x2=\"4\" y2=\"3\"/><line x1=\"12\" y1=\"21\" x2=\"12\" y2=\"12\"/><line x1=\"12\" y1=\"8\" x2=\"12\" y2=\"3\"/><line x1=\"20\" y1=\"21\" x2=\"20\" y2=\"16\"/><line x1=\"20\" y1=\"12\" x2=\"20\" y2=\"3\"/><line x1=\"1\" y1=\"14\" x2=\"7\" y2=\"14\"/><line x1=\"9\" y1=\"8\" x2=\"15\" y2=\"8\"/><line x1=\"17\" y1=\"16\" x2=\"23\" y2=\"16\"/></svg>" +\
+                                    "</a>" +\
                                     "<a href=\"#\" class=\"edit-grade-btn me-1\" title=\"Set grade\"" +\
                                     " data-row=\"" + str(self.row_number) + "\"" +\
                                     " data-company=\"" + (self.grade_company or "") + "\"" +\

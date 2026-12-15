@@ -382,3 +382,115 @@ def test_archiving_a_listing_updates_stock():
 
     page.unarchive_listing(1)
     assert page.available == 10
+
+
+# --- manual listing corrections ---------------------------------------------
+
+def _old_page(listings):
+    old = Page()
+    old.canonical_name = "Test_Card"
+    old.price_average = 10.0
+    old.listings = listings
+    return old
+
+
+def test_corrected_language_still_matches_on_reimport():
+    # The seller listed it as English; the user knows it is Japanese. The next
+    # import still parses English and must recognise the same listing.
+    alice = make_listing(seller="alice", language="English", price=10.0,
+                         quantity=2, date=100.0, first_date=100.0)
+    alice.set_field("language", "Japanese")
+    old = _old_page([alice])
+
+    new = _make_new_page("Test_Card", [make_listing(
+        seller="alice", language="English", price=10.0, quantity=2,
+        date=200.0, first_date=200.0)], price_average=10.0)
+    old.update_page(new)
+
+    assert len(old.listings) == 1
+    listing = old.listings[0]
+    assert listing.new is False and listing.ended is False
+    assert listing.language == "Japanese"
+    assert listing.overrides["language"] == {"parsed": "English", "value": "Japanese"}
+    assert old.sold == 0 and old.inserted == 0
+
+
+def test_corrected_price_holds_until_the_seller_reprices():
+    # Price typed per playset: 40 shown, 10 per copy really.
+    alice = make_listing(seller="alice", price=40.0, date=100.0, first_date=100.0)
+    alice.set_field("price", 10.0)
+    old = _old_page([alice])
+
+    same = _make_new_page("Test_Card", [make_listing(
+        seller="alice", price=40.0, date=200.0, first_date=200.0)], price_average=40.0)
+    old.update_page(same)
+    listing = old.listings[0]
+    assert listing.price == 10.0
+    assert listing.price_is_new is False
+    assert listing.previous_prices == []
+
+    # The seller changes the price on CardMarket: the live value is newer than
+    # the correction, so the correction is dropped and the move is recorded.
+    repriced = _make_new_page("Test_Card", [make_listing(
+        seller="alice", price=36.0, date=300.0, first_date=300.0)], price_average=36.0)
+    old.update_page(repriced)
+    listing = old.listings[0]
+    assert listing.price == 36.0
+    assert "price" not in listing.overrides
+    assert listing.price_is_new is True
+    assert (10.0, 200.0) in listing.previous_prices
+
+
+def test_corrected_quantity_keeps_item_flow_consistent():
+    # Shown as 10 copies, really 1. Seller then drops the stack to 8.
+    alice = make_listing(seller="alice", price=10.0, quantity=10, date=100.0, first_date=100.0)
+    alice.set_field("quantity", 1)
+    old = _old_page([alice])
+    old.recompute_available()
+    assert old.available == 1
+
+    held = _make_new_page("Test_Card", [make_listing(
+        seller="alice", price=10.0, quantity=10, date=200.0)], price_average=10.0)
+    old.update_page(held)
+    assert old.available == 1 and old.sold == 0 and old.inserted == 0
+
+    changed = _make_new_page("Test_Card", [make_listing(
+        seller="alice", price=10.0, quantity=8, date=300.0)], price_average=10.0)
+    previous = old.available
+    old.update_page(changed)
+    assert old.available == 8
+    assert old.available == previous + old.inserted - old.sold
+
+
+def test_setting_a_field_back_clears_the_correction():
+    listing = make_listing(price=40.0)
+    listing.set_field("price", 10.0)
+    listing.set_field("price", 40.0)
+    assert listing.overrides == {}
+    assert listing.price == 40.0
+
+
+def test_set_and_reset_listing_fields(tmp_path, monkeypatch):
+    import app.page as page_module
+    monkeypatch.setattr(page_module, "PAGES_DIR", str(tmp_path))
+    monkeypatch.setattr(page_module, "ARCHIVE_DIR", str(tmp_path))
+
+    page = Page()
+    page.canonical_name = "Test_Card"
+    page.listings = [make_listing(seller="alice", price=40.0, quantity=4, condition="NM")]
+
+    assert page.set_listing_fields(0, {"price": 10.0, "quantity": 1, "condition": "EX"})
+    assert page.available == 1
+
+    reloaded = Page()
+    reloaded.load_json("Test_Card.json")
+    listing = reloaded.listings[0]
+    assert (listing.price, listing.quantity, listing.condition) == (10.0, 1, "EX")
+    assert listing.overrides["condition"]["parsed"] == "NM"
+
+    assert reloaded.reset_listing_fields(0)
+    listing = reloaded.listings[0]
+    assert (listing.price, listing.quantity, listing.condition) == (40.0, 4, "NM")
+    assert listing.overrides == {}
+    assert reloaded.available == 4
+    assert page.set_listing_fields(5, {"price": 1.0}) is False

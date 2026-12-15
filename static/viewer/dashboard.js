@@ -1,7 +1,7 @@
 /* Dashboard controller — client-side port of app/dashboard.py:build_dashboard.
  *
- * Ranks cards from the precomputed changes/price_history.json into three signal
- * panels (biggest movers, net supply loss, pressure/divergence), using the
+ * Ranks cards from the precomputed changes/price_history.json into four signal
+ * panels (biggest movers, net supply loss, thin supply, pressure/divergence), using the
  * market floor and the same thresholds as the Flask dashboard.
  */
 (function () {
@@ -132,7 +132,7 @@
   }
 
   function build(priceHistory, activePages) {
-    const movers = [], supply = [], pressureRows = [];
+    const movers = [], supply = [], thin = [], pressureRows = [];
 
     for (const canonical in priceHistory) {
       if (activePages.indexOf(canonical) === -1) continue;
@@ -162,6 +162,23 @@
           : ((wk.listings_added || 0) - (wk.listings_removed || 0));
         netPct = netItems / base * 100;
         if (netPct < 0) supply.push({ netPct, canonical, base, curAvail: available, valueNow, supplySeries });
+      } else if (base > 0) {
+        // Thin market: under MIN_BASE copies at the start of the week. Kept out
+        // of the panel above (one sale of four is -25%, which would crowd out
+        // real drains on deep markets) and out of pressure, but these are often
+        // the scarcest cards, so a run on them gets its own panel. Headlined in
+        // copies rather than %, with the % shown as context only.
+        const netItems = (wk.available_change != null)
+          ? wk.available_change
+          : ((wk.listings_added || 0) - (wk.listings_removed || 0));
+        if (netItems < 0) {
+          const mo = entry["1m"] || {};
+          thin.push({
+            canonical, base, curAvail: available, netItems, valueNow, supplySeries,
+            netPct: netItems / base * 100,
+            base1m: mo.historical_available || 0,
+          });
+        }
       }
 
       if (pricePct != null && netPct != null) {
@@ -197,6 +214,20 @@
     });
     const supplyHtml = rows(supply.slice(0, TOP_N).map(supplyRow));
 
+    // Thin supply being bought up: sold out first, then the largest share of
+    // the remaining copies gone, then the most copies gone.
+    thin.sort((a, b) => (a.curAvail === 0) !== (b.curAvail === 0)
+      ? (a.curAvail === 0 ? -1 : 1)
+      : (a.netPct - b.netPct) || (a.netItems - b.netItems) || (b.valueNow - a.valueNow));
+    const thinRow = (t) => ({
+      canonical: t.canonical, color: "rgb(128,0,128)",
+      primary: t.curAvail === 0 ? "Sold out" : t.netItems + " of " + t.base,
+      secondary: r1(t.netPct) + "% · " + t.base + "→" + t.curAvail + " avail" +
+        (t.base1m > t.base ? " (1m: " + t.base1m + ")" : "") + " · " + fmtEur(t.valueNow),
+      spark: t.supplySeries,
+    });
+    const thinHtml = rows(thin.slice(0, TOP_N).map(thinRow));
+
     // Pressure / divergence buckets.
     const coiling = [], overbought = [], cooling = [];
     for (const r of pressureRows) {
@@ -224,7 +255,7 @@
       '<div class="dash-col"><h3 class="dash-subhead" title="Price up but sellers are piling in">Cooling</h3>' +
         rows(cooling.slice(0, TOP_N).map((r) => pressureRow(r, "rgb(220,53,69)"))) + "</div>";
 
-    return { moversHtml, supplyHtml, pressureHtml };
+    return { moversHtml, supplyHtml, thinHtml, pressureHtml };
   }
 
   async function main() {
@@ -244,6 +275,7 @@
     const out = build(priceHistory, activePages);
     document.getElementById("moversPanel").innerHTML = out.moversHtml;
     document.getElementById("supplyPanel").innerHTML = out.supplyHtml;
+    document.getElementById("thinPanel").innerHTML = out.thinHtml;
     document.getElementById("pressurePanel").innerHTML = out.pressureHtml;
   }
 
