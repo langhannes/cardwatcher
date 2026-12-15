@@ -369,6 +369,82 @@ def set_listing_grade():
     })
 
 
+def _validate_listing_fields(raw):
+    """Coerce and check the fields of a listing edit. Returns (fields, error)."""
+    fields = {}
+    for key, value in raw.items():
+        try:
+            if key == 'price':
+                value = round(float(value), 2)
+                if value <= 0:
+                    return None, "Price must be positive"
+            elif key == 'quantity':
+                value = int(value)
+                if value < 1:
+                    return None, "Quantity must be at least 1"
+            elif key == 'condition':
+                if value not in condition_long:
+                    return None, f"Unknown condition: {value}"
+            elif key == 'language':
+                if value not in set(language_to_english.values()):
+                    return None, f"Unknown language: {value}"
+            elif key in ('first_ed', 'reverse_holo'):
+                value = int(value)
+                if value not in (0, 1, 2):
+                    return None, f"Invalid {key}"
+            elif key == 'comment':
+                value = str(value).strip()[:500]
+            else:
+                return None, f"Field cannot be edited: {key}"
+        except (TypeError, ValueError):
+            return None, f"Invalid value for {key}"
+        fields[key] = value
+    return fields, None
+
+
+@app.route('/api/listing/edit', methods=['POST'])
+def edit_listing():
+    """Correct a listing's price, quantity, condition, language, first edition,
+    reverse holo or comment by hand -- or, with ``reset``, undo every correction.
+
+    The listing keeps what CardMarket showed next to each correction (see
+    Listing.overrides), so the next import still recognises it and the
+    correction holds until the seller changes that field on CardMarket.
+    """
+    data = request.get_json(silent=True) or {}
+    if 'canonical_name' not in data or 'row' not in data:
+        return jsonify({"success": False, "message": "Missing canonical_name or row"})
+
+    canonical_name = data['canonical_name']
+    if canonical_name.endswith('.json'):
+        canonical_name = canonical_name[:-5]
+    page = watcherbase.get_page(canonical_name + '.json')
+    if not page:
+        return jsonify({"success": False, "message": "Page not found"})
+
+    try:
+        row = int(data['row'])
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "message": "Invalid row"})
+    if not (0 <= row < len(page.listings)):
+        return jsonify({"success": False, "message": "No such listing"})
+
+    if data.get('reset'):
+        page.reset_listing_fields(row)
+    else:
+        fields, error = _validate_listing_fields(data.get('fields') or {})
+        if error:
+            return jsonify({"success": False, "message": error})
+        if 'quantity' in fields and page.listings[row].ended:
+            # An ended listing's quantity is 0 by definition (update_page zeroes it).
+            return jsonify({"success": False, "message": "An ended listing has no quantity to correct"})
+        page.set_listing_fields(row, fields)
+
+    # Price, quantity, language and condition all feed the stored metrics.
+    watcherbase.update_price_history_for_page(page)
+    return jsonify({"success": True, "overrides": page.listings[row].overrides})
+
+
 @app.route('/api/page/language', methods=['POST'])
 def set_page_market_language():
     """Pin the language this card's price figures are computed in.

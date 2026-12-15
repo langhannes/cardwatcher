@@ -87,7 +87,7 @@ def _market_value(container):
 
 
 def build_dashboard():
-    """Return {'movers_html', 'supply_html', 'pressure_html'} for the template."""
+    """Return {'movers_html', 'supply_html', 'thin_html', 'pressure_html'}."""
     price_history = {}
     ph_path = os.path.join(CHANGES_DIR, 'price_history.json')
     if os.path.exists(ph_path):
@@ -103,6 +103,7 @@ def build_dashboard():
     movers = []        # (pct, canonical, value_now, value_1w)
     supply = []        # (net_pct, canonical, added, removed, base, value_now)
     pressure_rows = [] # dict per card with price_pct + net_pct for bucketing
+    thin = []          # dict per thin-market card that lost copies this week
 
     for canonical, entry in price_history.items():
         if canonical not in active_pages:
@@ -128,6 +129,20 @@ def build_dashboard():
             net_pct = net_items / base * 100
             if net_pct < 0:
                 supply.append((net_pct, canonical, base, available, value_now))
+        elif base > 0:
+            # Thin market (under MIN_BASE at the start of the week): one sale of
+            # four is -25%, so these stay out of the % panel above, but a run on
+            # the scarcest cards is exactly what should be surfaced.
+            net_items = wk.get('available_change')
+            if net_items is None:
+                net_items = (wk.get('listings_added') or 0) - (wk.get('listings_removed') or 0)
+            if net_items < 0:
+                thin.append({
+                    'canonical': canonical, 'base': base, 'cur_avail': available,
+                    'net_items': net_items, 'net_pct': net_items / base * 100,
+                    'value_now': value_now,
+                    'base_1m': (entry.get('1m') or {}).get('historical_available') or 0,
+                })
 
         if price_pct is not None and net_pct is not None:
             pressure_rows.append({
@@ -170,6 +185,18 @@ def build_dashboard():
         }
     supply_html = _rows([supply_row(*s) for s in supply[:TOP_N]])
 
+    # --- Thin supply drying up --------------------------------------------
+    # Sold out first, then the largest share gone, then the most copies gone.
+    thin.sort(key=lambda t: (t['cur_avail'] != 0, t['net_pct'], t['net_items'], -t['value_now']))
+    def thin_row(t):
+        ctx = f" (1m: {t['base_1m']})" if t['base_1m'] > t['base'] else ''
+        return {
+            'canonical': t['canonical'], 'color': 'rgb(128,0,128)',
+            'primary': 'Sold out' if t['cur_avail'] == 0 else f"{t['net_items']} of {t['base']}",
+            'secondary': f"{round(t['net_pct'],1)}% · {t['base']}→{t['cur_avail']} avail{ctx} · {_fmt_eur(t['value_now'])}",
+        }
+    thin_html = _rows([thin_row(t) for t in thin[:TOP_N]])
+
     # --- Pressure / divergence -------------------------------------------
     coiling, overbought, cooling = [], [], []
     for r in pressure_rows:
@@ -204,5 +231,6 @@ def build_dashboard():
     return {
         'movers_html': movers_html,
         'supply_html': supply_html,
+        'thin_html': thin_html,
         'pressure_html': pressure_html,
     }

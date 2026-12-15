@@ -116,4 +116,40 @@ def test_build_dashboard_no_price_history(tmp_path, monkeypatch):
     monkeypatch.setattr(dashboard, "CHANGES_DIR", str(changes))
 
     result = dashboard.build_dashboard()
-    assert set(result) == {"movers_html", "supply_html", "pressure_html"}
+    assert set(result) == {"movers_html", "supply_html", "thin_html", "pressure_html"}
+
+
+def test_thin_supply_panel(tmp_path, monkeypatch):
+    """Cards under MIN_BASE that lost copies get their own panel, sold-out first."""
+    price_history = {
+        # 4 -> 2: thin, half gone
+        "half": _entry(value_now=50, value_1w=50, available=2,
+                       added=0, removed=2, base=4),
+        # 3 -> 0: thin and sold out, ranks first despite the smaller drop
+        "soldout": _entry(value_now=80, value_1w=80, available=0,
+                          added=0, removed=3, base=3),
+        # 8 -> 7: thin, one copy gone
+        "one": _entry(value_now=20, value_1w=20, available=7,
+                      added=0, removed=1, base=8),
+        # thin but grew -> not listed
+        "grew": _entry(value_now=20, value_1w=20, available=6,
+                       added=2, removed=0, base=4),
+        # deep market -> belongs to the regular supply panel, not this one
+        "deep": _entry(value_now=100, value_1w=100, available=10,
+                       added=0, removed=10, base=20),
+    }
+    pages_dir, changes_dir = _setup(tmp_path, price_history, list(price_history))
+    monkeypatch.setattr(dashboard, "PAGES_DIR", pages_dir)
+    monkeypatch.setattr(dashboard, "CHANGES_DIR", changes_dir)
+
+    result = dashboard.build_dashboard()
+    thin = result["thin_html"]
+
+    assert "?name=grew.json" not in thin
+    assert "?name=deep.json" not in thin
+    assert "?name=deep.json" in result["supply_html"]
+    assert "?name=half.json" not in result["supply_html"]
+    order = [thin.index("?name=" + n + ".json") for n in ("soldout", "half", "one")]
+    assert order == sorted(order)
+    assert "Sold out" in thin
+    assert "-2 of 4" in thin
