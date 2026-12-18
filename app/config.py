@@ -39,8 +39,17 @@ DEFAULT_SETTINGS = {
     # 25-40 s apart a session stays near 15 cards per 10 minutes.
     "session_times": "08:00, 11:30, 15:00",  # local start times, comma separated
     "session_jitter_min": 30,       # random +/- minutes on each start
-    "session_gap_min": 25,          # s between cards within a session
-    "session_gap_max": 40,
+    "session_gap_min": 90,          # s between cards within a session
+    "session_gap_max": 150,
+    "session_max_cards": 30,        # at most this many cards per session
+    # Page requests (cards, game pages, reloads after a challenge) allowed per
+    # rolling window; downloads wait for room. Kept under where CardMarket's
+    # 429 fired (see app/request_budget.py). 0 = no cap for that window.
+    "budget_per_10min": 6,
+    "budget_per_hour": 30,
+    "budget_per_6h": 70,
+    "budget_per_day": 100,
+    "max_consecutive_failures": 3,  # then the run stops (something is wrong)
     # On a 429 with Retry-After: wait that long plus this margin, then go on
     # at half speed (once per run; a second 429 waits for Resume as before).
     "rate_limit_auto_wait": True,

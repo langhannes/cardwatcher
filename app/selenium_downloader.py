@@ -503,6 +503,24 @@ def last_retry_after():
     return _retry_after
 
 
+def refused_status(docs):
+    """The HTTP status of the page the browser ended on, when CardMarket
+    refused it (429, 5xx, or a 403 that is not a challenge), else None.
+    Cloudflare's rate-limit and error pages don't always carry a title or
+    text detect_block knows; the status code always tells."""
+    if not docs:
+        return None
+    last = docs[-1]
+    st = last.get("status")
+    if st is None:
+        return None
+    if st == 429 or st >= 500:
+        return st
+    if st == 403 and not (last.get("response") or {}).get("cf-mitigated"):
+        return st
+    return None
+
+
 def _note_retry_after(docs):
     global _retry_after
     for d in reversed(docs or []):
@@ -659,8 +677,13 @@ def download_page_with_selenium(driver, page_name, counter, on_status=None):
         # no retry — a blocked client that keeps requesting digs itself deeper.
         print("Checking for Cloudflare challenge...")
         block = wait_for_auto_clear(driver, auto_clear_wait())
-        _note_retry_after(nav_log.write(driver, page_name, "open", _nav_steps,
-                                        result=block or "loaded"))
+        docs = nav_log.write(driver, page_name, "open", _nav_steps,
+                             result=block or "loaded")
+        _note_retry_after(docs)
+        status = refused_status(docs)
+        if block is None and status is not None:
+            print(f"[BLOCKED] CardMarket refused the page (HTTP {status}) - pausing")
+            block = BLOCK_DENIED
         if block:
             print(f"[BLOCKED] Cloudflare {block} - pausing")
             return block
@@ -687,7 +710,10 @@ def scrape_loaded_page(driver, page_name, counter):
     """Save the CardMarket page the browser is already showing (after any
     Cloudflare check has cleared): load all listings, write the HTML, fetch
     the product image. Returns "success", "failed" or "invalid_session"."""
-    nav_log.write(driver, page_name, "after_clear")
+    status = refused_status(nav_log.write(driver, page_name, "after_clear"))
+    if status is not None:
+        print(f"[ERROR] CardMarket refused the page after the check (HTTP {status})")
+        return "failed"
     try:
         page_timeout = get_setting('page_load_timeout', 30)
 

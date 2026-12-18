@@ -997,7 +997,7 @@ def test_rate_limit_is_waited_out_then_continues_at_half_speed(mgr, monkeypatch)
     mgr.download_single_page("Card_R")
     assert _wait(lambda: "Card_R" in mgr.get_status()["finished"], timeout=10)
     assert len(calls) == 2                       # retried by itself, no Resume
-    assert pushes and pushes[0].get("auto_resume_at")
+    assert any(p.get("auto_resume_at") for p in pushes)
 
 
 def test_second_rate_limit_in_a_run_waits_for_resume(mgr, monkeypatch):

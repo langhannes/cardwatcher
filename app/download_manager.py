@@ -20,6 +20,7 @@ import random
 from enum import Enum
 
 # Import selenium downloader functions
+from app import request_budget
 from app.selenium_downloader import (
     create_browser,
     is_session_valid,
@@ -525,6 +526,14 @@ class DownloadManager:
 
         already_downloaded = get_already_downloaded()
         limit = -(-len(page_files) // share) if share > 1 else None
+        if limit is not None:
+            try:
+                cap = int(get_setting('session_max_cards', 30))
+            except (TypeError, ValueError):
+                cap = 30
+            if cap > 0:
+                limit = min(limit, cap)
+        self._fail_streak = 0
         self._session_active = share > 1
         self._gap_factor = 1.0
         self._rate_waited = False
@@ -572,26 +581,63 @@ class DownloadManager:
     def _has_single_waiting(self):
         return any(p[2] == "single" for p in self._snapshot())
 
+    # Waiting longer than this for room in the request budget ends the run;
+    # the cards left over are the oldest next time.
+    MAX_BUDGET_WAIT = 30 * 60
+
+    def _budget_time(self):
+        """(earliest start the request budget allows, window name or None)."""
+        try:
+            return request_budget.next_allowed()
+        except Exception as e:
+            print(f"[WARNING] Request budget check failed: {e}")
+            return time.time(), None
+
     def _wait_before_bulk(self):
-        """Honour the inter-bulk rate limit. Returns False if a single arrived
-        (caller should requeue the bulk job and let the single run first)."""
-        if time.time() >= self._next_bulk_time:
+        """Honour the inter-bulk pause and the request budget. Returns False
+        if a single arrived (caller should requeue the bulk job and let the
+        single run first), or "end" when the budget is used up for longer
+        than MAX_BUDGET_WAIT (the caller drops the rest of the run)."""
+        at, why = self._budget_time()
+        if why and at - time.time() > self.MAX_BUDGET_WAIT:
+            return "end"
+        if time.time() >= max(self._next_bulk_time, at):
             return True
         self._status = DownloadStatus.WAITING
-        self._current_page = "Waiting before next download..."
         while True:
             if self._stop_requested:
                 return True
             if self._has_single_waiting():
                 self._wait_remaining = 0
                 return False
-            remaining = self._next_bulk_time - time.time()
+            at, why = self._budget_time()
+            target = max(self._next_bulk_time, at)
+            remaining = target - time.time()
             if remaining <= 0:
                 self._wait_remaining = 0
                 self._status = DownloadStatus.RUNNING
                 return True
+            self._current_page = ("Waiting before next download..." if not why or
+                                  at <= self._next_bulk_time else
+                                  "Waiting for the request limit ("
+                                  + why.replace("budget_per_", "per ") + ")...")
             self._wait_remaining = int(remaining)
             time.sleep(1)
+
+    def _end_run(self, reason):
+        """Drop the bulk jobs still queued (singles stay)."""
+        keep = []
+        try:
+            while True:
+                item = self._queue.get_nowait()
+                if item[2] == "single":
+                    keep.append(item)
+        except queue.Empty:
+            pass
+        for item in keep:
+            self._queue.put(item)
+        self._last_error = reason
+        print(f"[STOP] {reason}")
 
     def _schedule_next_bulk(self):
         if getattr(self, "_session_active", False):
@@ -611,7 +657,7 @@ class DownloadManager:
                 return max(0.0, min(600.0, float(get_setting(key, default))))
             except (TypeError, ValueError):
                 return float(default)
-        a, b = num('session_gap_min', 25), num('session_gap_max', 40)
+        a, b = num('session_gap_min', 90), num('session_gap_max', 150)
         return min(a, b), max(a, b)
 
     def _worker_loop(self):
@@ -644,7 +690,13 @@ class DownloadManager:
 
                 # A page job (single or bulk)
                 if kind == "bulk":
-                    if not self._wait_before_bulk():
+                    go = self._wait_before_bulk()
+                    if go == "end":
+                        self._end_run("Request limit for today reached - the remaining "
+                                      "cards come first in the next run")
+                        self._maybe_stamp_finished()
+                        continue
+                    if not go:
                         # A single jumped the queue: requeue this bulk job.
                         self._queue.put((self.PRIORITY_BULK, next(self._seq),
                                          "bulk", page_name))
@@ -743,6 +795,7 @@ class DownloadManager:
             return driver
 
         if result == "success":
+            self._fail_streak = 0
             self._completed_pages += 1
             self._status = DownloadStatus.IMPORTING
             self._current_page = "Importing..."
@@ -758,6 +811,16 @@ class DownloadManager:
             self._last_error = f"Download failed: {base} (page may have moved or the URL is wrong)"
             if base not in self._failed_names:
                 self._failed_names.append(base)
+            self._fail_streak = getattr(self, "_fail_streak", 0) + 1
+            try:
+                limit = int(get_setting('max_consecutive_failures', 3))
+            except (TypeError, ValueError):
+                limit = 3
+            if kind == "bulk" and limit > 0 and self._fail_streak >= limit:
+                self._fail_streak = 0
+                self._end_run(f"{limit} cards in a row failed - run stopped so "
+                              "nothing keeps hammering CardMarket")
+                self._maybe_stamp_finished()
 
         # Rate-limit the *next* bulk download; singles never wait.
         self._schedule_next_bulk()

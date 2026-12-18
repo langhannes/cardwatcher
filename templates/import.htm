@@ -249,13 +249,46 @@ html.dark .cf-stats { --cf-bar: #6ea8fe; --cf-grid: #333a42; --cf-ink: #e3e6ea; 
 	<div class="setting-row">
 		<div class="setting-info">
 			<div class="setting-label">Pause Between Cards in a Session</div>
-			<div class="setting-description">Random pause after each card within a session (seconds). Around 30 cards in 6&ndash;9 minutes, CardMarket answers &ldquo;Access denied&rdquo; for 15 minutes.</div>
+			<div class="setting-description">Random pause after each card within a session (seconds).</div>
 		</div>
 		<div class="setting-control d-flex align-items-center gap-2 justify-content-end">
 			<input type="number" class="form-control form-control-sm" name="session_gap_min" value="{{ settings.session_gap_min }}" min="0" max="600" style="width: 70px;">
 			<span>to</span>
 			<input type="number" class="form-control form-control-sm" name="session_gap_max" value="{{ settings.session_gap_max }}" min="0" max="600" style="width: 70px;">
 			<span>sec</span>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Cards per Session</div>
+			<div class="setting-description">At most this many cards per session, oldest first (0 = a share of all cards).</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end flex-wrap">
+			<input type="number" class="form-control form-control-sm" name="session_max_cards" value="{{ settings.session_max_cards }}" min="0" style="width: 70px;"><span>cards</span>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Request Limits</div>
+			<div class="setting-description">Page loads allowed (cards, game pages, reloads after a check), per 10 min / hour / 6 h / day. Downloads wait for room; a run that would wait over 30 min ends and the rest go first next time. CardMarket rate-limited at about 30&ndash;90 an hour, 100&ndash;160 per 6 h and 120&ndash;310 a day.</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end flex-wrap">
+			<input type="number" class="form-control form-control-sm" name="budget_per_10min" value="{{ settings.budget_per_10min }}" min="0" style="width: 70px;"><span>/10m</span>
+			<input type="number" class="form-control form-control-sm" name="budget_per_hour" value="{{ settings.budget_per_hour }}" min="0" style="width: 70px;"><span>/h</span>
+			<input type="number" class="form-control form-control-sm" name="budget_per_6h" value="{{ settings.budget_per_6h }}" min="0" style="width: 70px;"><span>/6h</span>
+			<input type="number" class="form-control form-control-sm" name="budget_per_day" value="{{ settings.budget_per_day }}" min="0" style="width: 70px;"><span>/day</span>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Stop After Failures</div>
+			<div class="setting-description">Stop the run after this many cards in a row fail to load (0 = never).</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end flex-wrap">
+			<input type="number" class="form-control form-control-sm" name="max_consecutive_failures" value="{{ settings.max_consecutive_failures }}" min="0" style="width: 70px;"><span>in a row</span>
 		</div>
 	</div>
 
@@ -675,8 +708,14 @@ function saveImportSettings() {
 		refresh_mode: form.querySelector('[name="refresh_mode"]').value,
 		session_times: form.querySelector('[name="session_times"]').value.trim() || '08:00, 11:30, 15:00',
 		session_jitter_min: intIn('session_jitter_min', 30, 0, 180),
-		session_gap_min: intIn('session_gap_min', 25, 0, 600),
-		session_gap_max: intIn('session_gap_max', 40, 0, 600),
+		session_gap_min: intIn('session_gap_min', 90, 0, 600),
+		session_gap_max: intIn('session_gap_max', 150, 0, 600),
+		session_max_cards: intIn('session_max_cards', 30, 0, 1000),
+		budget_per_10min: intIn('budget_per_10min', 6, 0, 1000),
+		budget_per_hour: intIn('budget_per_hour', 30, 0, 1000),
+		budget_per_6h: intIn('budget_per_6h', 70, 0, 5000),
+		budget_per_day: intIn('budget_per_day', 100, 0, 10000),
+		max_consecutive_failures: intIn('max_consecutive_failures', 3, 0, 100),
 		rate_limit_auto_wait: form.querySelector('[name="rate_limit_auto_wait"]').checked,
 		rate_limit_margin_min: intIn('rate_limit_margin_min', 5, 0, 120),
 		navigate_in_site: form.querySelector('[name="navigate_in_site"]').checked,
