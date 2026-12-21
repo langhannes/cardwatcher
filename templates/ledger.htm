@@ -78,6 +78,8 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 .lg-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
 .lg-filters .form-control, .lg-filters .form-select { width: auto; min-width: 120px; }
 .lg-filters #f-q { min-width: 220px; }
+.lg-range { display: inline-flex; align-items: center; gap: 4px; }
+.lg-filters .lg-range .form-control { min-width: 0; width: 80px; }
 .lg-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 .lg-wrap { overflow-x: auto; border: 1px solid var(--mk-grid); border-radius: 10px; }
 .lg-entries th { position: sticky; top: 0; }
@@ -227,6 +229,11 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 			<select class="form-select form-select-sm" id="f-game"></select>
 			<select class="form-select form-select-sm" id="f-product"></select>
 			<select class="form-select form-select-sm" id="f-platform"></select>
+			<div class="lg-range" title="Entry amount (total, in €)">
+				<input type="text" inputmode="decimal" class="form-control form-control-sm" id="f-min" placeholder="min €" aria-label="Minimum amount">
+				<span class="lg-sub">–</span>
+				<input type="text" inputmode="decimal" class="form-control form-control-sm" id="f-max" placeholder="max €" aria-label="Maximum amount">
+			</div>
 			<select class="form-select form-select-sm" id="f-status">
 				<option value="">Any status</option>
 				<option value="unpaid">Unpaid</option>

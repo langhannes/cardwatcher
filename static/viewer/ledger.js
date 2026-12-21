@@ -50,7 +50,7 @@
 
   // ------------------------------------------------------------ state
   let ALL = [];
-  const F = { q: "", year: "", month: "", kind: "", game: "", product: "", platform: "", status: "", card: "" };
+  const F = { q: "", year: "", month: "", kind: "", game: "", product: "", platform: "", status: "", card: "", min: "", max: "" };
   const UNSET = "*unset*";
   const view = { period: "all" };
   const FKEYS = Object.keys(F);
@@ -81,8 +81,16 @@
     return d;
   }
 
+  // "12,50" or "12.5" -> 12.5; blank or junk -> null (no bound)
+  function amountBound(v) {
+    if (v == null || String(v).trim() === "") return null;
+    const n = Number(String(v).trim().replace(/\s|€/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
+    return isFinite(n) ? n : null;
+  }
+
   function filtered() {
     const words = F.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const minAmt = amountBound(F.min), maxAmt = amountBound(F.max);
     return ALL.filter((e) => {
       if (F.month && e.month !== F.month) return false;
       if (!F.month && F.year && e.month.slice(0, 4) !== F.year) return false;
@@ -91,6 +99,8 @@
       if (F.product && (F.product === UNSET ? e.product : e.product !== F.product)) return false;
       if (F.platform && (F.platform === UNSET ? e.platform : e.platform !== F.platform)) return false;
       if (F.card && e.canonical_name !== F.card) return false;
+      if (minAmt !== null && e.amount < minAmt) return false;
+      if (maxAmt !== null && e.amount > maxAmt) return false;
       switch (F.status) {
         case "unpaid": if (e.paid) return false; break;
         case "notreceived": if (e.received) return false; break;
@@ -358,6 +368,8 @@
   function syncControls(shown) {
     $("f-q").value = F.q; $("f-year").value = F.year; $("f-kind").value = F.kind; $("f-game").value = F.game;
     $("f-product").value = F.product; $("f-platform").value = F.platform; $("f-status").value = F.status;
+    if (document.activeElement !== $("f-min")) $("f-min").value = F.min;
+    if (document.activeElement !== $("f-max")) $("f-max").value = F.max;
     $("f-count").textContent = shown + " of " + ALL.length + " entries";
     const active = FKEYS.filter((k) => F[k]).length, btn = $("f-clear");
     btn.disabled = !active;
@@ -393,6 +405,7 @@
   bindFilter("f-q", "q", "input"); bindFilter("f-year", "year", "change"); bindFilter("f-kind", "kind", "change");
   bindFilter("f-game", "game", "change"); bindFilter("f-product", "product", "change");
   bindFilter("f-platform", "platform", "change"); bindFilter("f-status", "status", "change");
+  bindFilter("f-min", "min", "input"); bindFilter("f-max", "max", "input");
   $("f-clear").addEventListener("click", () => { for (const k of FKEYS) F[k] = ""; render(); });
 
   // Bulk "gone": the imported history has hundreds of purchases that are long
