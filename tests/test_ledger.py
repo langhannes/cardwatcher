@@ -286,3 +286,23 @@ def test_sale_without_a_card_or_data_has_no_market_value(tmp_path):
     rows = [r for r in enrich(book.entries, price_of) if r["kind"] == "sale"]
     assert all(r["market_at_sale"] is None for r in rows)
     assert len(asked) == 1  # the unlinked sale never asks
+
+
+def test_purchase_lists_the_sales_it_went_to(tmp_path):
+    book = _book(tmp_path)
+    p = book.add({"kind": "purchase", "quantity": 3, "amount": 30})
+    other = book.add({"kind": "purchase", "quantity": 1, "amount": 50})
+    s1 = book.add({"kind": "sale", "date": "2026-03-01", "quantity": 1, "amount": 25,
+                   "platform": "CM", "links": [{"purchase_id": p["id"]}]})
+    # One sale drawing on two purchases: 2 copies of p + 1 of other, 90 € total
+    s2 = book.add({"kind": "sale", "date": "2026-01-10", "quantity": 3, "amount": 90,
+                   "links": [{"purchase_id": p["id"], "quantity": 2},
+                             {"purchase_id": other["id"], "quantity": 1}]})
+    rows = {r["id"]: r for r in enrich(book.entries)}
+    sold_to = rows[p["id"]]["sold_to"]
+    assert [r["sale_id"] for r in sold_to] == [s2["id"], s1["id"]]  # by date
+    assert sold_to[0] == {"sale_id": s2["id"], "date": "2026-01-10", "month": "2026-01",
+                          "quantity": 2, "revenue": 60.0, "profit": 40.0,
+                          "platform": "", "contact": ""}
+    assert sold_to[1]["revenue"] == 25.0 and sold_to[1]["profit"] == 15.0
+    assert rows[other["id"]]["sold_to"][0]["revenue"] == 30.0

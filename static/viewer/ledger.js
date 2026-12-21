@@ -309,6 +309,31 @@
     hBars($("chPlatform"), mk(sm.by_platform, "platform", (p) => p || "(unset)", 8), "Spend by platform");
   }
 
+  // Backlinks between a purchase and the sales its copies went to. Each line
+  // opens the other entry's editor.
+  const when = (x) => (x.date ? fmtDate(x.date) : fmtMonth(x.month));
+  function refLine(id, text, title) {
+    return '<a class="lg-ref" data-open="' + id + '" title="' + esc(title) + '">' + text + "</a>";
+  }
+  function soldToHtml(list) {
+    const shown = list.slice(0, 3).map((r) => refLine(r.sale_id,
+      "→ sold " + r.quantity + "× · " + esc(when(r)) + ' · <span class="' + cls(r.profit) + '">' + fmt(r.revenue) + "</span>",
+      "Open sale #" + r.sale_id + (r.platform ? " (" + r.platform + ")" : "") + ": " + fmt(r.revenue) + " for " + r.quantity +
+        (r.quantity === 1 ? " copy" : " copies") + ", profit " + signed(r.profit)));
+    if (list.length > 3) shown.push('<span class="lg-sub">+ ' + (list.length - 3) + " more sales</span>");
+    return '<div class="lg-refs">' + shown.join("") + "</div>";
+  }
+  function fromHtml(links) {
+    const shown = links.slice(0, 3).map((l) => {
+      const p = ALL.find((x) => x.id === l.purchase_id);
+      const name = p ? (p.description || "#" + p.id) : "#" + l.purchase_id;
+      return refLine(l.purchase_id, "← " + l.quantity + "× from " + esc(name.length > 28 ? name.slice(0, 27) + "…" : name) + (p ? " · " + esc(when(p)) : ""),
+        "Open purchase #" + l.purchase_id + (p ? ": " + name + ", unit cost " + fmt(p.unit_cost) : ""));
+    });
+    if (links.length > 3) shown.push('<span class="lg-sub">+ ' + (links.length - 3) + " more</span>");
+    return '<div class="lg-refs">' + shown.join("") + "</div>";
+  }
+
   function entryRow(e) {
     const isP = e.kind === "purchase";
     const grade = fmtGrade(e);
@@ -326,9 +351,11 @@
         (e.remaining > 0 ? '<button type="button" class="lg-quick" data-quick="remove" title="Take copies out of stock (opened, traded, …)">− remove</button>' : "") +
         (e.removed_quantity ? '<div class="lg-sub">' + esc(removalSummary(e)) + "</div>" : "") +
         (e.market_value != null ? '<div class="lg-sub">≈ ' + fmt(e.market_value) + "</div>" : "");
+      if (e.sold_to && e.sold_to.length) info += soldToHtml(e.sold_to);
     } else {
       info = '<span class="' + cls(e.profit) + '">' + signed(e.profit) + "</span>" +
         (e.cost_assumed_zero ? '<div class="lg-sub">cost 0 assumed</div>' : '<div class="lg-sub">cost ' + fmt(e.cost_basis) + "</div>");
+      if (e.links && e.links.length) info += fromHtml(e.links);
       if (e.market_at_sale != null) {
         const when = e.market_at_sale_approx ? "end of " + fmtMonth(e.month) + " (no sale date)" : fmtDate(e.date);
         const tip = "Estimated market price on " + when + ": " + fmt(e.market_at_sale_unit) + (e.quantity > 1 ? " × " + e.quantity : "") +
@@ -498,6 +525,8 @@
       load();
       return;
     }
+    const ref = ev.target.closest("[data-open]");
+    if (ref) { const other = ALL.find((x) => x.id === Number(ref.dataset.open)); if (other) openEditor(other); return; }
     if (ev.target.closest("a")) return;
     if (e && ev.target.closest("[data-quick='remove']")) { openEditor(e, { focus: "removal" }); return; }
     if (e) openEditor(e);
@@ -544,7 +573,7 @@
     ed.canonical = e.canonical_name || "";
     ed.removals = opts.asNew ? [] : (e.removals || []).map((r) => Object.assign({}, r));
     ed.sold = opts.asNew ? 0 : (e.sold_quantity || 0);
-    $("ed-rem-qty").value = 1; $("ed-rem-date").value = today(); $("ed-rem-note").value = "";
+    $("ed-rem-date").value = today(); $("ed-rem-note").value = "";
     $("edTitle").textContent = ed.id ? "Edit entry #" + ed.id : "New " + (e.kind || "purchase");
     $("ed-kind").value = e.kind || "purchase";
     $("ed-date").value = e.date !== undefined ? (e.date || "") : today();
@@ -571,6 +600,7 @@
     $("ed-confirm").style.display = "none"; $("ed-del").style.display = ed.id ? "" : "none";
     $("ed-dup").style.display = ed.id ? "" : "none";
     setLabels(); renderCardSel(); renderLinks(); renderPicker(); renderRemovals(); updateCalc();
+    defaultRemovalQty();
     $("edOv").classList.add("open");
     document.body.style.overflow = "hidden";
     $("edOv").scrollTop = 0;
@@ -663,16 +693,20 @@
     $("ed-rem-qty").max = Math.max(left, 1);
     $("ed-rem-add").disabled = left < 1;
   }
+  // Removing defaults to everything still in stock (opening the whole lot is
+  // the common case); lower it for a partial removal.
+  function defaultRemovalQty() { $("ed-rem-qty").value = Math.max(removable(), 1); }
   $("ed-rems").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-rrm]"); if (!b) return;
-    ed.removals.splice(Number(b.dataset.rrm), 1); renderRemovals();
+    ed.removals.splice(Number(b.dataset.rrm), 1); renderRemovals(); defaultRemovalQty();
   });
   $("ed-rem-add").addEventListener("click", () => {
     const q = Math.floor(Number($("ed-rem-qty").value)) || 0, left = removable();
     if (q < 1 || q > left) { showErr("You can remove 1 to " + left + " copies."); return; }
     $("ed-err").style.display = "none";
     ed.removals.push({ quantity: q, reason: $("ed-rem-reason").value, date: $("ed-rem-date").value || null, note: $("ed-rem-note").value });
-    $("ed-rem-qty").value = 1; $("ed-rem-note").value = "";
+    $("ed-rem-note").value = "";
+    defaultRemovalQty();
     renderRemovals();
   });
 

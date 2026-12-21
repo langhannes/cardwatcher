@@ -403,7 +403,9 @@ def enrich(entries, price_of=None):
     """Entries with cost basis, stock and market value worked out.
 
     Adds to copies of the entries:
-      purchases: unit_cost, sold_quantity, removed_quantity, linkable
+      purchases: unit_cost, sold_quantity, sold_to (the linked sales:
+                 sale_id, date, month, quantity, revenue and profit for these
+                 copies, platform, contact), removed_quantity, linkable
                  (copies neither sold nor removed), remaining (linkable
                  copies still held: 0 when gone), stock_cost, market_unit_price, market_value (None
                  when unpriced)
@@ -418,11 +420,18 @@ def enrich(entries, price_of=None):
     for purchases that still have copies in stock and are linked to a page.
     """
     by_id = {e["id"]: e for e in entries}
-    sold = {}
+    sold, sold_to = {}, {}
     for e in entries:
         if e["kind"] == "sale":
             for l in e["links"]:
                 sold[l["purchase_id"]] = sold.get(l["purchase_id"], 0) + l["quantity"]
+                # The sale's revenue for these copies, split by copies when
+                # one sale draws on several purchases.
+                share = e["amount"] * l["quantity"] / e["quantity"] if e["quantity"] else 0.0
+                sold_to.setdefault(l["purchase_id"], []).append({
+                    "sale_id": e["id"], "date": e.get("date"), "month": e["month"],
+                    "quantity": l["quantity"], "revenue": round(share, 2),
+                    "platform": e.get("platform") or "", "contact": e.get("contact") or ""})
 
     out = []
     for e in entries:
@@ -436,6 +445,10 @@ def enrich(entries, price_of=None):
             x["unit_cost"] = round(unit, 4)
             x["sold_quantity"] = s
             x["removed_quantity"] = removed
+            x["sold_to"] = sorted(sold_to.get(e["id"], []),
+                                  key=lambda r: (r["date"] or r["month"], r["sale_id"]))
+            for r in x["sold_to"]:
+                r["profit"] = round(r["revenue"] - unit * r["quantity"], 2)
             x["linkable"] = linkable
             x["remaining"] = remaining
             x["stock_cost"] = round(unit * remaining, 2) if counts_as_stock(e) else 0.0

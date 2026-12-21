@@ -116,6 +116,9 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 @media (max-width: 700px) { .lg-remadd { grid-template-columns: 1fr 1fr; } }
 .lg-quick { border: 1px solid var(--mk-grid); background: var(--mk-surface); color: var(--mk-muted); border-radius: 6px; font-size: 0.72rem; padding: 0 6px; margin-left: 6px; cursor: pointer; line-height: 1.5; }
 .lg-quick:hover { color: var(--mk-ink); border-color: var(--mk-muted); }
+.lg-refs { margin-top: 2px; display: flex; flex-direction: column; gap: 1px; }
+.lg-ref { font-size: 0.75rem; color: var(--mk-muted); cursor: pointer; text-decoration: none; white-space: nowrap; }
+.lg-ref:hover { color: var(--mk-s1); text-decoration: underline; }
 .lg-thumb { position: relative; flex: 0 0 auto; display: inline-block; width: 24px; height: 34px; }
 .lg-thumb img { width: 24px; height: 34px; object-fit: cover; border-radius: 3px; background: var(--mk-grid); display: block;
 	box-shadow: 0 1px 2px rgba(0,0,0,0.25); transition: transform .12s ease; transform-origin: left center; }
