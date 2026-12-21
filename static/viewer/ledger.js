@@ -52,7 +52,7 @@
   let ALL = [];
   const F = { q: "", year: "", month: "", kind: "", game: "", product: "", platform: "", status: "", card: "" };
   const UNSET = "*unset*";
-  const view = { period: "all", agg: "month" };
+  const view = { period: "all" };
   const FKEYS = Object.keys(F);
 
   function loadFiltersFromUrl() {
@@ -298,22 +298,6 @@
     hBars($("chPlatform"), mk(sm.by_platform, "platform", (p) => p || "(unset)", 8), "Spend by platform");
   }
 
-  function renderAgg(sm) {
-    $("lgAggMode").innerHTML = [["month", "Monthly"], ["year", "Yearly"]].map((o) =>
-      '<button type="button" class="mk-chip' + (view.agg === o[0] ? " mk-on" : "") + '" data-agg="' + o[0] + '">' + o[1] + "</button>").join("");
-    const rows = (view.agg === "month" ? sm.months : sm.years).slice().reverse();
-    const key = view.agg === "month" ? "month" : "year";
-    const t = sm.totals;
-    $("lgAgg").innerHTML = "<thead><tr><th class='l'>" + (view.agg === "month" ? "Month" : "Year") + "</th><th>Spent</th><th>Received</th><th>Net</th><th>Purchases</th><th>Sales</th><th>Realized profit</th></tr></thead><tbody>" +
-      rows.map((r) => {
-        const sel = (key === "month" ? F.month === r.month : F.year === r.year && !F.month);
-        return '<tr data-' + key + '="' + r[key] + '"' + (sel ? ' style="font-weight:700"' : "") + "><td class='l'>" + (key === "month" ? fmtMonth(r.month) : r.year) + "</td>" +
-          '<td class="lg-down">' + fmt(r.spent) + '</td><td class="lg-up">' + fmt(r.received) + "</td><td class='" + cls(r.net) + "'>" + signed(r.net) +
-          "</td><td>" + r.purchases + "</td><td>" + r.sales + "</td><td class='" + cls(r.profit) + "'>" + signed(r.profit) + "</td></tr>";
-      }).join("") + "</tbody><tfoot><tr><td class='l'>Total</td><td>" + fmt(t.spent) + "</td><td>" + fmt(t.received) + "</td><td>" + signed(t.net) +
-      "</td><td>" + t.purchases + "</td><td>" + t.sales + "</td><td>" + signed(t.profit) + "</td></tr></tfoot>";
-  }
-
   function entryRow(e) {
     const isP = e.kind === "purchase";
     const grade = fmtGrade(e);
@@ -384,7 +368,7 @@
 
   function render() {
     const list = filtered(), sm = summarize(list);
-    renderTiles(sm); renderCharts(sm); renderAgg(sm); renderEntries(list); renderChips(); syncControls(list.length);
+    renderTiles(sm); renderCharts(sm); renderEntries(list); renderChips(); syncControls(list.length);
     saveFiltersToUrl();
   }
 
@@ -442,17 +426,6 @@
   $("lgPeriod").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-period]"); if (!b) return;
     view.period = b.dataset.period; render();
-  });
-  $("lgAggMode").addEventListener("click", (ev) => {
-    const b = ev.target.closest("[data-agg]"); if (!b) return;
-    view.agg = b.dataset.agg; render();
-  });
-  $("lgAgg").addEventListener("click", (ev) => {
-    const tr = ev.target.closest("tr[data-month],tr[data-year]"); if (!tr) return;
-    if (tr.dataset.month) F.month = F.month === tr.dataset.month ? "" : tr.dataset.month;
-    else { F.year = F.year === tr.dataset.year ? "" : tr.dataset.year; F.month = ""; }
-    render();
-    $("lgEntries").scrollIntoView({ behavior: "smooth", block: "start" });
   });
   document.addEventListener("click", (ev) => {
     const h = ev.target.closest && ev.target.closest(".lg-hit"); if (!h) return;

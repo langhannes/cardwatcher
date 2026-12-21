@@ -71,10 +71,7 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 .lg-table td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--mk-grid); font-variant-numeric: tabular-nums; }
 .lg-table th.l, .lg-table td.l { text-align: left; }
 .lg-table th.c, .lg-table td.c { text-align: center; }
-.lg-agg { max-width: 820px; }
-.lg-agg tbody tr { cursor: pointer; }
-.lg-agg tbody tr:hover, .lg-entries tbody tr.lg-row:hover { background: var(--lg-hover); }
-.lg-agg tfoot td { font-weight: 700; border-top: 2px solid var(--mk-grid); }
+.lg-entries tbody tr.lg-row:hover { background: var(--lg-hover); }
 
 .lg-listhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .lg-listhead h2 { margin: 0; }
@@ -216,15 +213,6 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 				<div id="chPlatform"></div>
 			</div>
 		</div>
-	</section>
-
-	<section class="lg-section">
-		<div class="lg-chart-h">
-			<h2 style="margin:0">Totals by period</h2>
-			<div class="mk-group" id="lgAggMode"></div>
-		</div>
-		<div class="lg-sub mb-2">Click a row to filter the entries below to that period.</div>
-		<div class="lg-wrap lg-agg"><table class="lg-table" id="lgAgg"></table></div>
 	</section>
 
 	<section class="lg-section">
