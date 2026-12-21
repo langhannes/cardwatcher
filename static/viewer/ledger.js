@@ -375,6 +375,11 @@
     $("f-q").value = F.q; $("f-year").value = F.year; $("f-kind").value = F.kind; $("f-game").value = F.game;
     $("f-product").value = F.product; $("f-platform").value = F.platform; $("f-status").value = F.status;
     $("f-count").textContent = shown + " of " + ALL.length + " entries";
+    const active = FKEYS.filter((k) => F[k]).length, btn = $("f-clear");
+    btn.disabled = !active;
+    btn.textContent = active ? "Reset filters (" + active + ")" : "No filters active";
+    btn.classList.toggle("btn-primary", !!active);
+    btn.classList.toggle("btn-outline-primary", !active);
   }
 
   function render() {
@@ -562,7 +567,7 @@
     const l = cardLabel(ed.canonical);
     el.innerHTML = '<img src="/data/images/' + esc(encodeURIComponent(ed.canonical)) + '.jpg" alt="" onerror="this.style.visibility=\'hidden\'">' +
       "<div><b>" + esc(l.name) + '</b><div class="lg-sub">' + esc(l.set) + " · " + esc(l.game) + "</div></div>" +
-      '<button type="button" class="btn btn-sm btn-outline-secondary" data-card="unlink">Unlink</button>' +
+      '<button type="button" class="btn btn-sm btn-outline-primary" data-card="unlink">Unlink</button>' +
       '<a class="btn btn-sm btn-outline-primary" target="_blank" rel="noopener" href="' + esc(cardHref(ed.canonical)) + '">Open card page</a>';
   }
 
@@ -749,6 +754,12 @@
     closeEditor(); await load();
   });
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && $("edOv").classList.contains("open")) closeEditor(); });
+  // Click on the dimmed backdrop closes without saving. Only when the press
+  // also started there: drag-selecting text in a field and releasing outside
+  // the dialog must not throw the edits away.
+  let downOnBackdrop = false;
+  $("edOv").addEventListener("mousedown", (ev) => { downOnBackdrop = ev.target === $("edOv"); });
+  $("edOv").addEventListener("click", (ev) => { if (downOnBackdrop && ev.target === $("edOv")) closeEditor(); downOnBackdrop = false; });
   $("btnNewPurchase").addEventListener("click", () => openEditor({ kind: "purchase" }, { asNew: true }));
   $("btnNewSale").addEventListener("click", () => openEditor({ kind: "sale" }, { asNew: true }));
 

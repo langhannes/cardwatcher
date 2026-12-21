@@ -27,8 +27,8 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 .lg-title { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
 .lg-title .lg-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .lg-section { margin-bottom: 2rem; }
-.lg-section > h2 { font-size: 1.25rem; font-weight: 800; margin-bottom: 10px; display: flex; align-items: center; gap: 10px; letter-spacing: -0.01em; }
-.lg-section > h2::before { content: ''; width: 6px; height: 1.1em; border-radius: 3px; background: linear-gradient(180deg, #012169, #3b6fd4); }
+.lg-section > h2, .lg-listhead > h2 { font-size: 1.25rem; font-weight: 800; margin-bottom: 10px; display: flex; align-items: center; gap: 10px; letter-spacing: -0.01em; }
+.lg-section > h2::before, .lg-listhead > h2::before { content: ''; width: 6px; height: 1.1em; border-radius: 3px; background: linear-gradient(180deg, #012169, #3b6fd4); }
 .lg-sub { font-size: 0.8rem; color: var(--mk-muted); }
 .lg-muted { color: var(--mk-muted); }
 .lg-up { color: var(--mk-up); } .lg-down { color: var(--mk-down); }
@@ -76,6 +76,8 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 .lg-agg tbody tr:hover, .lg-entries tbody tr.lg-row:hover { background: var(--lg-hover); }
 .lg-agg tfoot td { font-weight: 700; border-top: 2px solid var(--mk-grid); }
 
+.lg-listhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.lg-listhead h2 { margin: 0; }
 .lg-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
 .lg-filters .form-control, .lg-filters .form-select { width: auto; min-width: 120px; }
 .lg-filters #f-q { min-width: 220px; }
@@ -132,7 +134,12 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 .lg-linkrow input, .lg-res input { width: 64px; padding: 1px 6px; }
 .lg-calc { margin-top: 10px; font-size: 0.9rem; }
 .lg-err { color: var(--mk-down); margin-top: 10px; font-size: 0.9rem; display: none; }
-.lg-actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
+.lg-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
+/* Save/Cancel, cost/profit and errors stay pinned to the bottom of the
+   viewport while the (long) editor scrolls under them. */
+.lg-foot { position: sticky; bottom: -24px; z-index: 2; background: var(--mk-surface); margin: 14px -20px -16px; padding: 10px 20px 14px;
+	border-top: 1px solid var(--mk-grid); border-radius: 0 0 14px 14px; box-shadow: 0 -6px 14px rgba(0,0,0,0.06); }
+.lg-foot .lg-calc { margin-top: 0; }
 .lg-actions .sp { flex: 1; }
 .lg-confirm { display: none; align-items: center; gap: 8px; color: var(--mk-down); font-weight: 600; }
 </style>
@@ -221,7 +228,10 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 	</section>
 
 	<section class="lg-section">
-		<h2>Entries</h2>
+		<div class="lg-listhead">
+			<h2>Entries</h2>
+			<button type="button" class="btn btn-lg btn-primary" id="f-clear">Reset filters</button>
+		</div>
 		<div class="lg-filters">
 			<input type="search" class="form-control form-control-sm" id="f-q" placeholder="Search description, contact, note, platform…">
 			<select class="form-select form-select-sm" id="f-year"></select>
@@ -238,11 +248,10 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 				<option value="linked">Linked to a card</option>
 				<option value="unlinkedsales">Sales without purchase link</option>
 			</select>
-			<button type="button" class="btn btn-sm btn-outline-secondary" id="f-clear">Clear filters</button>
-			<button type="button" class="btn btn-sm btn-outline-secondary" id="f-gone" title="Purchases you no longer hold (opened, traded, sold before the ledger) stop counting as stock">Mark filtered purchases as gone…</button>
+			<button type="button" class="btn btn-sm btn-outline-primary" id="f-gone" title="Purchases you no longer hold (opened, traded, sold before the ledger) stop counting as stock">Mark filtered purchases as gone…</button>
 			<span class="lg-sub" id="f-gone-msg" style="display:none"></span>
 			<button type="button" class="btn btn-sm btn-danger" id="f-gone-yes" style="display:none">Yes, mark</button>
-			<button type="button" class="btn btn-sm btn-outline-secondary" id="f-gone-no" style="display:none">Cancel</button>
+			<button type="button" class="btn btn-sm btn-outline-primary" id="f-gone-no" style="display:none">Cancel</button>
 			<span class="lg-sub" id="f-count"></span>
 		</div>
 		<div class="lg-chips" id="f-chips"></div>
@@ -312,17 +321,19 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 				<div class="lg-sub mt-1">Sales with no linked purchase are treated as old stock with cost 0 &euro;.</div>
 			</div>
 
+			<div class="lg-foot">
 			<div class="lg-calc" id="ed-calc"></div>
 			<div class="lg-err" id="ed-err"></div>
 			<div class="lg-actions">
 				<button type="button" class="btn btn-primary" id="ed-save">Save</button>
-				<button type="button" class="btn btn-outline-secondary" id="ed-cancel">Cancel</button>
-				<button type="button" class="btn btn-outline-secondary" id="ed-dup">Duplicate</button>
+				<button type="button" class="btn btn-outline-primary" id="ed-cancel">Cancel</button>
+				<button type="button" class="btn btn-outline-primary" id="ed-dup">Duplicate</button>
 				<span class="sp"></span>
 				<span class="lg-confirm" id="ed-confirm">Delete this entry?
 					<button type="button" class="btn btn-sm btn-danger" id="ed-del-yes">Yes, delete</button>
-					<button type="button" class="btn btn-sm btn-outline-secondary" id="ed-del-no">Keep</button></span>
+					<button type="button" class="btn btn-sm btn-outline-primary" id="ed-del-no">Keep</button></span>
 				<button type="button" class="btn btn-outline-danger" id="ed-del">Delete</button>
+			</div>
 			</div>
 		</div>
 	</div>
