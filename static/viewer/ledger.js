@@ -40,6 +40,8 @@
       set: (p[3] || "").replace(/-/g, " "), game: p[0] };
   }
 
+  function cardTitle(c) { const l = cardLabel(c); return l.name + (l.set ? " (" + l.set + ")" : ""); }
+
   // ------------------------------------------------------------ state
   let ALL = [];
   const F = { q: "", year: "", month: "", kind: "", game: "", product: "", platform: "", status: "", card: "" };
@@ -309,7 +311,10 @@
   function entryRow(e) {
     const isP = e.kind === "purchase";
     const grade = fmtGrade(e);
-    const card = e.canonical_name ? ' <a class="lg-cardlink" href="' + esc(cardHref(e.canonical_name)) + '" title="Open card page: ' + esc(e.canonical_name) + '">&#128279;</a>' : "";
+    // Linked card: a small thumbnail (same image as the editor's card search)
+    // that opens the card page; it grows on hover so the art is recognisable.
+    const card = e.canonical_name ? '<a class="lg-thumb" href="' + esc(cardHref(e.canonical_name)) + '" title="Open card page: ' + esc(cardTitle(e.canonical_name)) + '">' +
+      '<img loading="lazy" src="/data/images/' + esc(encodeURIComponent(e.canonical_name)) + '.jpg" alt="" onerror="this.parentNode.classList.add(\'noimg\')"></a>' : "";
     const tog = (field, on, title) => '<button type="button" class="lg-tog ' + (on ? "on" : "off") + '" data-act="' + field + '" title="' + esc(title) + '">' + (on ? "✓" : "✗") + "</button>";
     let info;
     if (isP) {
@@ -324,7 +329,7 @@
     }
     return '<tr class="lg-row" data-id="' + e.id + '"><td class="l" style="white-space:nowrap">' + (e.date ? fmtDate(e.date) : '<span class="lg-muted">–</span>') + "</td>" +
       '<td class="l"><span class="lg-badge ' + (isP ? "lg-b-p" : "lg-b-s") + '">' + (isP ? "Purchase" : "Sale") + "</span></td>" +
-      '<td class="l"><div class="lg-desc"><span>' + esc(e.description || "(no description)") + "</span>" + card +
+      '<td class="l"><div class="lg-desc">' + card + "<span>" + esc(e.description || "(no description)") + "</span>" +
       (grade ? ' <span class="lg-badge lg-b-g">' + esc(grade) + "</span>" : "") + "</div></td>" +
       '<td class="l">' + esc(e.game ? gameLabel(e.game) : "") + '</td><td class="l">' + esc(e.product ? productLabel(e.product) : "") + '</td><td class="l">' + esc(e.platform) + "</td>" +
       "<td>" + e.quantity + '</td><td class="' + (isP ? "lg-down" : "lg-up") + '" style="white-space:nowrap">' + (isP ? "−" : "+") + fmt(e.amount) + "</td>" +
