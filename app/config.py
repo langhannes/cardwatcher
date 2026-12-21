@@ -19,7 +19,7 @@ SETTINGS_FILE = os.path.join(os.path.expanduser("~"), ".cardwatcher_settings.jso
 DEFAULT_SETTINGS = {
     # Data directory (set via prompt on first run)
     "data_dir": None,
-    "collection_file": None,  # Path to collection JSON (default: ~/.cardwatcher_collection.json)
+    "ledger_file": None,  # Path to the purchase/sale ledger JSON (default: ~/.cardwatcher_ledger.json)
 
     # Server settings
     "port": 5000,
@@ -87,10 +87,8 @@ DEFAULT_SETTINGS = {
     "default_price_period": "last",      # last, 1w, 1m, 2m, 6m
     "default_price_type": "floor",       # available, sold, from, floor
 
-    # Collection defaults
+    # Ledger defaults
     "default_condition": "NM",           # MT, NM, EX, GD, LP, PL, PO
-    "default_history_period": "2m",      # 2w, 2m, 6m, 1y
-    "default_history_mode": "acquisition",  # acquisition, portfolio
 }
 
 
@@ -161,7 +159,7 @@ def prompt_for_data_dir():
             "CardWatcher Setup",
             "Welcome to CardWatcher!\n\n"
             "Please select the location for your data directory.\n"
-            "This is where card data, images, and your collection will be stored."
+            "This is where card data and images will be stored."
         )
 
         # Get default path
@@ -221,15 +219,17 @@ FAILED_DIR = os.path.join(DOWNLOADS_DIR, "failed")
 # Self-gitignored: it lives in the data repo but is never synced.
 CF_LOG_DIR = os.path.join(DATA_DIR, "logs")
 
-# Collection file location - default in user's home directory, but configurable via settings
-_DEFAULT_COLLECTION_FILE = os.path.join(os.path.expanduser("~"), ".cardwatcher_collection.json")
-_saved_collection = get_setting("collection_file")
-COLLECTION_FILE = _saved_collection if _saved_collection else _DEFAULT_COLLECTION_FILE
+# Ledger file (purchases and sales). Lives in the user's home directory, NOT in
+# the data repo: sync pushes the data repo to GitHub with `git add -A`, and the
+# ledger holds money, contacts and tracking numbers. Configurable via settings.
+_DEFAULT_LEDGER_FILE = os.path.join(os.path.expanduser("~"), ".cardwatcher_ledger.json")
+_saved_ledger = get_setting("ledger_file")
+LEDGER_FILE = _saved_ledger if _saved_ledger else _DEFAULT_LEDGER_FILE
 
 
 def update_paths(data_dir):
     """Update all path constants with a new data directory.
-    Note: COLLECTION_FILE is NOT updated - it stays in user's home directory."""
+    Note: LEDGER_FILE is NOT updated - it stays in user's home directory."""
     global DATA_DIR, PAGES_DIR, ARCHIVE_DIR, IMAGES_DIR, CHANGES_DIR, DOWNLOADS_DIR, FAILED_DIR, CF_LOG_DIR
     DATA_DIR = data_dir
     PAGES_DIR = os.path.join(DATA_DIR, "pages")

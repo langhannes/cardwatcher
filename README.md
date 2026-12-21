@@ -1,6 +1,6 @@
 # CardWatcher
 
-A Windows app for tracking CardMarket trading-card listings over time — price changes, new/sold listings, supply trends, and your personal collection.
+A Windows app for tracking CardMarket trading-card listings over time — price changes, new/sold listings, supply trends, and your own purchase/sale ledger.
 
 **[🌐 View the live site on GitHub Pages](https://langhannes.github.io/cardwatcher-data/index.html)** — the full dashboard, card pages and price history, browsable without installing anything.
 
@@ -23,7 +23,7 @@ A Windows app for tracking CardMarket trading-card listings over time — price 
 - **Graded copies count as stock**: a slab on offer is still a copy you can buy, so it is included in the availability total, with the graded share shown beside it (e.g. `5 incl. 5 graded`). Prices stay raw-only, since a PSA 10 and a raw NM are not two samples of one price.
 - **Grade detection**: CardMarket has no grading field, so the grade is read from the seller's comment (`PSA 10`, `[BGS 9.5]`, `CGC Pristine 10`). Speculation about a raw card is not a slab — `PSA 10 candidate`, `PSA 10 contender`, `potential PSA 10`, `PSA 10 worthy`, `chance for PSA 10` all stay ungraded — while a real slab that speculates about a second grader (`AOG 9.5 / PSA 10 Chance`) keeps its own grade. A wrong detection can be corrected by hand on the card page; `python -m app.backfill_grades --apply` re-runs detection over all stored listings, keeping manual corrections.
 - **History**: per-listing quantity and add/sell/relist history tracked over time.
-- **Collection**: track owned cards (quantity, condition, language) and see total value.
+- **Ledger**: record purchases and sales, with monthly/yearly totals, cost basis and the market value of what is still in stock.
 - **Automated downloads**: a background priority queue refreshes all cards while letting an individual **Download** jump the line; an optional daily auto-refresh keeps data current on its own.
 - **Import & Sync page**: one place for the download queue, adding a card by URL, importing saved downloads, the download/import settings, daily auto-refresh, and data sync — reached from the **Import & Sync** button in the header.
 - **Data sync**: pull shared data, optionally push your downloads back.
@@ -102,9 +102,16 @@ Above the chart, **Market language** shows which language those price figures de
 
 Below the chart, the page lists every listing (seller, price, condition; rows color-coded for new / sold / quantity change), per-listing price history, country/language filters, and per-card **Download** / **Change Link** / **Archive** buttons. The filters carry across archiving, unarchiving and deleting a row, so tidying up a listing doesn't make you re-pick them; opening the card again starts unfiltered. A second **availability chart** shows existing vs. new stock and sold per day/week/month with a drainage % line (aggregated to weeks beyond 1 month, months beyond 6). Both charts share the 1M / 3M / 6M / All range buttons.
 
-### Collection
+### Ledger
 
-Click **My Collection** to view only cards you own, with per-card and total value. To add a card: on its detail page open the **My Collection** section, set quantity / language / condition, and **Add to Collection**. Your collection stays private on your computer.
+The **Ledger** (open it at `/ledger`) records every purchase and sale, with monthly and yearly aggregation, dashboard charts and an Excel export.
+
+- **Entries**: date, quantity, amount, platform (CM, eBay, WA, IRL, ...), contact and a note. **Paid** / **received** flags track whether the money was sent (or arrived) and whether the item arrived (or shipped).
+- **Item details**: optional game, product type (raw, graded, sealed, ...), condition, language and grade.
+- **Link to a tracked card**: an entry can point at a card CardWatcher tracks. The card's **Ledger** tab then lists its entries, shows the market value of the copies still in stock, and the ledger links back to the card page.
+- **Cost basis**: link a sale to the purchases its copies came from to get the real profit. A sale without links assumes the stock cost nothing.
+
+The ledger is stored in `~/.cardwatcher_ledger.json` (path configurable in Settings under **Ledger File**, restart required). It lives outside the data repo, so it is never pushed to GitHub.
 
 ### Syncing
 
@@ -128,12 +135,12 @@ Download/import behaviour (wait times, page-load timeout, "Show More" limit, hea
 
 ### When CardMarket moves a card
 
-CardMarket sometimes reshuffles products, so a card ends up under a new URL (a renamed set, an added `-V1` suffix). Downloading it under the new address would start a second, empty history. Instead open the card, click **Change Link**, paste the new CardMarket URL and save: the tracked history, the card image, the stored prices and your collection entries all move to the new address, and the card reopens under it.
+CardMarket sometimes reshuffles products, so a card ends up under a new URL (a renamed set, an added `-V1` suffix). Downloading it under the new address would start a second, empty history. Instead open the card, click **Change Link**, paste the new CardMarket URL and save: the tracked history, the card image, the stored prices and your ledger entries all move to the new address, and the card reopens under it.
 
 ## Data Storage
 
 - **Card data** — your chosen data directory (`cardwatcher-data/`): `pages/` (active), `archive/`, `images/`, `changes/` (metrics), `downloads/` (temp HTML).
-- **Collection & settings** — your home directory (`~/.cardwatcher_collection.json`, `~/.cardwatcher_settings.json`).
+- **Ledger & settings** — your home directory (`~/.cardwatcher_ledger.json`, `~/.cardwatcher_settings.json`).
 
 ## Building the Executable
 

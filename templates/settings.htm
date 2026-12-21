@@ -138,13 +138,13 @@
 
 	<div class="setting-row">
 		<div class="setting-info">
-			<div class="setting-label">Collection File</div>
-			<div class="setting-description">Path to your personal collection file (requires restart)</div>
+			<div class="setting-label">Ledger File</div>
+			<div class="setting-description">Your purchase/sale ledger (kept outside the data repo so it is never pushed to GitHub; requires restart)</div>
 		</div>
 		<div class="setting-control">
 			<div class="d-flex gap-2 align-items-center">
-				<input type="text" class="form-control form-control-sm" name="collection_file" value="{{ collection_file }}" style="min-width: 300px; font-family: monospace; font-size: 0.85em;" placeholder="Enter path...">
-				<button type="button" class="btn btn-sm btn-outline-primary" onclick="browseCollectionFile()" title="Browse for file">Browse</button>
+				<input type="text" class="form-control form-control-sm" name="ledger_file" value="{{ ledger_file }}" style="min-width: 300px; font-family: monospace; font-size: 0.85em;" placeholder="Enter path...">
+				<button type="button" class="btn btn-sm btn-outline-primary" onclick="browseLedgerFile()" title="Browse for file">Browse</button>
 			</div>
 		</div>
 	</div>
@@ -278,14 +278,14 @@
 	</div>
 </div>
 
-<!-- Collection Defaults -->
+<!-- Ledger Defaults -->
 <div class="settings-section">
-	<h3>Collection Defaults</h3>
+	<h3>Ledger Defaults</h3>
 
 	<div class="setting-row">
 		<div class="setting-info">
 			<div class="setting-label">Default Condition</div>
-			<div class="setting-description">Default card condition when adding to collection</div>
+			<div class="setting-description">Default card condition when adding to the ledger</div>
 		</div>
 		<div class="setting-control">
 			<select class="form-select form-select-sm" name="default_condition">
@@ -296,34 +296,6 @@
 				<option value="LP" {% if settings.default_condition == 'LP' %}selected{% endif %}>Light Played (LP)</option>
 				<option value="PL" {% if settings.default_condition == 'PL' %}selected{% endif %}>Played (PL)</option>
 				<option value="PO" {% if settings.default_condition == 'PO' %}selected{% endif %}>Poor (PO)</option>
-			</select>
-		</div>
-	</div>
-
-	<div class="setting-row">
-		<div class="setting-info">
-			<div class="setting-label">Default History Period</div>
-			<div class="setting-description">Default time period for collection value chart</div>
-		</div>
-		<div class="setting-control">
-			<select class="form-select form-select-sm" name="default_history_period">
-				<option value="2w" {% if settings.default_history_period == '2w' %}selected{% endif %}>2 Weeks</option>
-				<option value="2m" {% if settings.default_history_period == '2m' %}selected{% endif %}>2 Months</option>
-				<option value="6m" {% if settings.default_history_period == '6m' %}selected{% endif %}>6 Months</option>
-				<option value="1y" {% if settings.default_history_period == '1y' %}selected{% endif %}>1 Year</option>
-			</select>
-		</div>
-	</div>
-
-	<div class="setting-row">
-		<div class="setting-info">
-			<div class="setting-label">Default History Mode</div>
-			<div class="setting-description">Default mode for collection value chart</div>
-		</div>
-		<div class="setting-control">
-			<select class="form-select form-select-sm" name="default_history_mode">
-				<option value="acquisition" {% if settings.default_history_mode == 'acquisition' %}selected{% endif %}>Acquisition (by add date)</option>
-				<option value="portfolio" {% if settings.default_history_mode == 'portfolio' %}selected{% endif %}>Portfolio (all items)</option>
 			</select>
 		</div>
 	</div>
@@ -383,12 +355,12 @@ function browseDataDir() {
 		.catch(err => alert('Error: ' + err));
 }
 
-function browseCollectionFile() {
-	fetch('/api/settings/browse-collection-file', { method: 'POST' })
+function browseLedgerFile() {
+	fetch('/api/settings/browse-ledger-file', { method: 'POST' })
 		.then(r => r.json())
 		.then(data => {
 			if (data.success && data.path) {
-				document.querySelector('[name="collection_file"]').value = data.path;
+				document.querySelector('[name="ledger_file"]').value = data.path;
 			} else if (data.message) {
 				alert(data.message);
 			}
@@ -448,7 +420,7 @@ function saveSettings() {
 	// Gather all settings
 	var settings = {
 		data_dir: form.querySelector('[name="data_dir"]').value,
-		collection_file: form.querySelector('[name="collection_file"]').value,
+		ledger_file: form.querySelector('[name="ledger_file"]').value,
 		port: parseInt(form.querySelector('[name="port"]').value) || 5000,
 		auto_open_browser: form.querySelector('[name="auto_open_browser"]').checked,
 		show_console: form.querySelector('[name="show_console"]').checked,
@@ -456,9 +428,7 @@ function saveSettings() {
 		default_sort_order: form.querySelector('[name="default_sort_order"]').value,
 		default_price_period: form.querySelector('[name="default_price_period"]').value,
 		default_price_type: form.querySelector('[name="default_price_type"]').value,
-		default_condition: form.querySelector('[name="default_condition"]').value,
-		default_history_period: form.querySelector('[name="default_history_period"]').value,
-		default_history_mode: form.querySelector('[name="default_history_mode"]').value
+		default_condition: form.querySelector('[name="default_condition"]').value
 	};
 
 	fetch('/api/settings', {

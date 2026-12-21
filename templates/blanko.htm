@@ -238,7 +238,7 @@ CardWatcher
      pressed: it is a rare, identity-changing action, not a normal control. -->
 <div id="relinkPanel" class="d-none mb-3">
 	<label for="relinkInput" class="form-label mb-1 small text-muted">
-		New CardMarket URL for this card &mdash; the tracked history, image and collection entries move with it.
+		New CardMarket URL for this card &mdash; the tracked history, image and ledger entries move with it.
 	</label>
 	<div class="input-group input-group-sm">
 		<input type="text" id="relinkInput" class="form-control" value="{{ cardmarket_link }}" spellcheck="false">
@@ -265,13 +265,10 @@ CardWatcher
 				</span>
 			</a>
 		</li>
-		<li class="nav-item tab-collection" role="presentation">
-			<a href="#tabContent-collection" data-bs-toggle="tab" role="tab" aria-controls="tabContent-collection" aria-selected="false" class="nav-link" id="collection-tab">
+		<li class="nav-item tab-ledger" role="presentation">
+			<a href="#tabContent-ledger" data-bs-toggle="tab" role="tab" aria-controls="tabContent-ledger" aria-selected="false" class="nav-link" id="ledger-tab">
 				<span class="nav-link-title">
-					<span style="color: {% if in_collection %}#28a745{% else %}inherit{% endif %};">
-						&#9829; Collection
-						{% if in_collection %}<span class="badge bg-success ms-1">In Collection</span>{% endif %}
-					</span>
+					<span>Ledger{% if ledger_count and ledger_count > 0 %}<span class="badge bg-success ms-1">{{ ledger_count }}</span>{% endif %}</span>
 				</span>
 			</a>
 		</li>
@@ -361,31 +358,67 @@ CardWatcher
 		</div>
 	</div>
 
-	<!-- Collection Tab -->
-	<div id="tabContent-collection" role="tabpanel" aria-labelledby="collection-tab" class="tab-pane h-100 px-3 pt-3">
+	<!-- Ledger Tab -->
+	<div id="tabContent-ledger" role="tabpanel" aria-labelledby="ledger-tab" class="tab-pane h-100 px-3 pt-3">
 		<div class="row">
 			<div class="col-12">
-				<!-- Add to Collection Form -->
+				<!-- Linked entries for this card -->
 				<div class="card mb-3">
-					<div class="card-header">
-						<strong>Add to Collection</strong>
+					<div class="card-header d-flex justify-content-between align-items-center">
+						<strong>Ledger entries for this card</strong>
+						<a href="/ledger?card={{ canonical_name|urlencode }}" class="btn btn-sm btn-primary">Open in ledger</a>
 					</div>
 					<div class="card-body">
-						<form id="addCollectionForm" class="row g-3">
-							<!-- Row 1: Quantity, Language, Condition -->
-							<div class="col-md-2 col-4">
-								<label for="collectionQuantity" class="form-label">Quantity</label>
-								<input type="number" class="form-control" id="collectionQuantity" value="1" min="1" max="99">
-							</div>
-							<div class="col-md-5 col-8">
-								<label for="collectionLanguage" class="form-label">Language</label>
-								<select class="form-select" id="collectionLanguage">
-									<!-- Will be populated by JavaScript based on available languages -->
+						<p id="ledgerSummary" class="mb-3 text-muted">Loading ledger...</p>
+						<div id="ledgerEntries" class="table-responsive"></div>
+					</div>
+				</div>
+
+				<!-- Add to Ledger Form -->
+				<div class="card">
+					<div class="card-header">
+						<strong>Add to ledger</strong>
+					</div>
+					<div class="card-body">
+						<form id="addLedgerForm" class="row g-3">
+							<div class="col-md-3 col-6">
+								<label class="form-label" for="ledgerKind">Type</label>
+								<select class="form-select" id="ledgerKind">
+									<option value="purchase" selected>Purchase</option>
+									<option value="sale">Sale</option>
 								</select>
 							</div>
-							<div class="col-md-5">
-								<label for="collectionCondition" class="form-label">Condition</label>
-								<select class="form-select" id="collectionCondition">
+							<div class="col-md-3 col-6">
+								<label for="ledgerDate" class="form-label">Date</label>
+								<input type="date" class="form-control" id="ledgerDate">
+							</div>
+							<div class="col-md-2 col-4">
+								<label for="ledgerQuantity" class="form-label">Quantity</label>
+								<input type="number" class="form-control" id="ledgerQuantity" value="1" min="1">
+							</div>
+							<div class="col-md-4 col-8">
+								<label for="ledgerAmount" class="form-label">Amount (&euro;, total)</label>
+								<input type="number" class="form-control" id="ledgerAmount" value="0" min="0" step="0.01">
+							</div>
+							<div class="col-md-3 col-6">
+								<label for="ledgerPlatform" class="form-label">Platform</label>
+								<input type="text" class="form-control" id="ledgerPlatform" list="ledgerPlatforms" autocomplete="off">
+								<datalist id="ledgerPlatforms">
+									<option value="CM"></option>
+									<option value="eBay"></option>
+									<option value="WA"></option>
+									<option value="IRL"></option>
+									<option value="Amazon"></option>
+									<option value="TCGR"></option>
+								</datalist>
+							</div>
+							<div class="col-md-3 col-6">
+								<label for="ledgerContact" class="form-label">Contact</label>
+								<input type="text" class="form-control" id="ledgerContact" autocomplete="off">
+							</div>
+							<div class="col-md-3 col-6">
+								<label for="ledgerCondition" class="form-label">Condition</label>
+								<select class="form-select" id="ledgerCondition">
 									<option value="MT">Mint (MT)</option>
 									<option value="NM" selected>Near Mint (NM)</option>
 									<option value="EX">Excellent (EX)</option>
@@ -395,63 +428,41 @@ CardWatcher
 									<option value="PO">Poor (PO)</option>
 								</select>
 							</div>
-							<!-- Row 2: Extra options, Date Added -->
-							<div class="col-md-6">
-								<label class="form-label">Attributes</label>
-								<div class="d-flex gap-4">
-									<div class="form-check">
-										<input class="form-check-input" type="checkbox" id="collectionFirstEd">
-										<label class="form-check-label" for="collectionFirstEd">
-											<span style="display: inline-block; width: 16px; height: 16px; background-image:url('{{ url_for('static', filename='Blanko/ssMain2.png') }}'); background-position: -112px -16px;" class="icon align-self-center me-1"></span>
-											1st Edition
-										</label>
-									</div>
-									<div class="form-check">
-										<input class="form-check-input" type="checkbox" id="collectionReverseHolo">
-										<label class="form-check-label" for="collectionReverseHolo">
-											<span style="display: inline-block; width: 16px; height: 16px; background-image:url('{{ url_for('static', filename='Blanko/ssMain2.png') }}'); background-position: -416px -16px;" class="icon align-self-center me-1"></span>
-											Reverse Holo
-										</label>
-									</div>
-								</div>
+							<div class="col-md-3 col-6">
+								<label for="ledgerLanguage" class="form-label">Language</label>
+								<select class="form-select" id="ledgerLanguage"></select>
 							</div>
-							<div class="col-md-6">
-								<label for="collectionAddedAt" class="form-label">Date Added</label>
-								<input type="date" class="form-control" id="collectionAddedAt">
-							</div>
-							<!-- Grading. A slab is a separate holding from the raw
-							     card and is valued only against other slabs of the
-							     same company and grade. -->
-							<div class="col-md-6">
-								<label for="collectionGradeCompany" class="form-label">Grading</label>
+							<!-- A slab is a separate holding from the raw card. -->
+							<div class="col-md-4">
+								<label for="ledgerGradeCompany" class="form-label">Grading</label>
 								<div class="d-flex gap-2">
-									<select class="form-select" id="collectionGradeCompany">
+									<select class="form-select" id="ledgerGradeCompany">
 										<option value="">Not graded</option>
 									</select>
-									<select class="form-select" id="collectionGrade" style="max-width: 6rem;" disabled></select>
+									<select class="form-select" id="ledgerGrade" style="max-width: 6rem;" disabled></select>
 								</div>
 							</div>
-							<!-- Row 3: Submit button -->
+							<div class="col-md-4 d-flex align-items-end gap-4">
+								<div class="form-check">
+									<input class="form-check-input" type="checkbox" id="ledgerPaid" checked>
+									<label class="form-check-label" for="ledgerPaid" id="ledgerPaidLabel">Paid</label>
+								</div>
+								<div class="form-check">
+									<input class="form-check-input" type="checkbox" id="ledgerReceived" checked>
+									<label class="form-check-label" for="ledgerReceived" id="ledgerReceivedLabel">Received</label>
+								</div>
+							</div>
+							<div class="col-md-4">
+								<label for="ledgerNote" class="form-label">Note</label>
+								<input type="text" class="form-control" id="ledgerNote" autocomplete="off">
+							</div>
 							<div class="col-12">
-								<button type="submit" class="btn btn-success" id="addToCollectionBtn">
-									<span id="addBtnText">Add to Collection</span>
+								<button type="submit" class="btn btn-success" id="addToLedgerBtn">
+									<span id="addBtnText">Add to ledger</span>
 									<span id="addSpinner" class="spinner-border spinner-border-sm d-none" role="status"></span>
 								</button>
 							</div>
 						</form>
-					</div>
-				</div>
-
-				<!-- Current Collection Items for this Card -->
-				<div class="card">
-					<div class="card-header d-flex justify-content-between align-items-center">
-						<strong>Your Collection</strong>
-						<span id="collectionValue" class="badge bg-primary">Loading...</span>
-					</div>
-					<div class="card-body">
-						<div id="collectionItems">
-							<p class="text-muted">Loading collection...</p>
-						</div>
 					</div>
 				</div>
 			</div>
@@ -1698,400 +1709,262 @@ CardWatcher
 		});
 	});
 
-	// Collection functionality
+	// Ledger functionality
 	var canonicalName = '{{ canonical_name }}';
 	var availableLanguages = {{ available_languages | tojson | safe }};
+	var ledgerMarketLanguage = {{ (market_language or '') | tojson | safe }};
+	var ledgerCardName = {{ card_name | tojson | safe }};
+	var ledgerSetName = {{ (set_name or '') | tojson | safe }};
+	var ledgerGame = {{ (ledger_game or '') | tojson | safe }};
+	var ledgerCount = {{ ledger_count|default(0) }};
+
+	function escapeHtml(value) {
+		return String(value === null || value === undefined ? '' : value)
+			.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+			.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+	}
+
+	function ledgerMoney(value) {
+		return '\u20ac' + (Number(value) || 0).toFixed(2);
+	}
 
 	// Populate language dropdown with only available languages
 	function populateLanguageDropdown() {
-		var select = document.getElementById('collectionLanguage');
+		var select = document.getElementById('ledgerLanguage');
 		select.innerHTML = '';
 
-		// Default language options in preferred order
 		var allLanguages = ['English', 'German', 'French', 'Spanish', 'Italian', 'Portuguese', 'Japanese', 'Chinese', 'Korean', 'Traditional Chinese'];
-
-		// Filter to only available languages, maintaining order
 		var languagesToShow = allLanguages.filter(function(lang) {
 			return availableLanguages.includes(lang);
 		});
-
-		// If no matches found (maybe different language names), show all available
 		if (languagesToShow.length === 0) {
 			languagesToShow = availableLanguages;
+		}
+		if (ledgerMarketLanguage && languagesToShow.indexOf(ledgerMarketLanguage) === -1) {
+			languagesToShow = [ledgerMarketLanguage].concat(languagesToShow);
 		}
 
 		languagesToShow.forEach(function(lang, index) {
 			var option = document.createElement('option');
 			option.value = lang;
 			option.textContent = lang;
-			if (index === 0) option.selected = true;
+			if (ledgerMarketLanguage ? lang === ledgerMarketLanguage : index === 0) option.selected = true;
 			select.appendChild(option);
 		});
 	}
 	populateLanguageDropdown();
 
-	// Grading options, shared by the add form and the per-item edit rows.
-	var COLLECTION_GRADE_COMPANIES = {{ grading_companies|tojson }};
-	// Graders issue whole and half grades only, best first.
-	var COLLECTION_GRADE_VALUES = [10, 9.5, 9, 8.5, 8, 7.5, 7, 6.5, 6, 5.5, 5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1];
+	// Grading options. Graders issue whole and half grades only, best first.
+	var LEDGER_GRADE_COMPANIES = {{ grading_companies|tojson }};
+	var LEDGER_GRADE_VALUES = [10, 9.5, 9, 8.5, 8, 7.5, 7, 6.5, 6, 5.5, 5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1];
 
 	(function populateGradeDropdowns() {
-		var companySelect = document.getElementById('collectionGradeCompany');
-		var gradeSelect = document.getElementById('collectionGrade');
-		COLLECTION_GRADE_COMPANIES.forEach(function(company) {
+		var companySelect = document.getElementById('ledgerGradeCompany');
+		var gradeSelect = document.getElementById('ledgerGrade');
+		LEDGER_GRADE_COMPANIES.forEach(function(company) {
 			var option = document.createElement('option');
 			option.value = company[0];
 			option.textContent = company[1];
 			companySelect.appendChild(option);
 		});
-		COLLECTION_GRADE_VALUES.forEach(function(value) {
+		LEDGER_GRADE_VALUES.forEach(function(value) {
 			var option = document.createElement('option');
 			option.value = value;
 			option.textContent = value;
 			gradeSelect.appendChild(option);
 		});
-		// A grade without a grader is meaningless, so it stays locked until one
-		// is picked.
+		// A grade without a grader is meaningless, so it stays locked until one is picked.
 		companySelect.addEventListener('change', function() {
 			gradeSelect.disabled = this.value === '';
 		});
 	})();
 
-	// Set default date to today
-	document.getElementById('collectionAddedAt').value = new Date().toISOString().split('T')[0];
+	function todayIso() {
+		var d = new Date();
+		var m = String(d.getMonth() + 1).padStart(2, '0');
+		var day = String(d.getDate()).padStart(2, '0');
+		return d.getFullYear() + '-' + m + '-' + day;
+	}
+	document.getElementById('ledgerDate').value = todayIso();
 
-	function loadCollectionItems() {
-		fetch('/api/collection/for-page/' + canonicalName)
-			.then(response => response.json())
-			.then(data => {
-				var container = document.getElementById('collectionItems');
-				if (data.items.length === 0) {
-					container.innerHTML = '<p class="text-muted">No items in collection for this card.</p>';
-					document.getElementById('collectionValue').textContent = '€0.00';
+	// "Paid"/"Received" mean different things for a purchase and a sale.
+	function updateLedgerKindLabels() {
+		var sale = document.getElementById('ledgerKind').value === 'sale';
+		document.getElementById('ledgerPaidLabel').textContent = sale ? 'Payment received' : 'Paid';
+		document.getElementById('ledgerReceivedLabel').textContent = sale ? 'Item shipped' : 'Item received';
+	}
+	document.getElementById('ledgerKind').addEventListener('change', updateLedgerKindLabels);
+	updateLedgerKindLabels();
+
+	function setLedgerBadge(count) {
+		var title = document.querySelector('#ledger-tab .nav-link-title > span');
+		if (!title) return;
+		var badge = title.querySelector('.badge');
+		if (count > 0) {
+			if (!badge) {
+				badge = document.createElement('span');
+				badge.className = 'badge bg-success ms-1';
+				title.appendChild(badge);
+			}
+			badge.textContent = count;
+		} else if (badge) {
+			badge.remove();
+		}
+	}
+
+	function loadLedgerEntries() {
+		fetch('/api/ledger/for-page/' + encodeURIComponent(canonicalName))
+			.then(function(response) { return response.json(); })
+			.then(function(data) {
+				var entries = data.entries || [];
+				var summary = document.getElementById('ledgerSummary');
+				var container = document.getElementById('ledgerEntries');
+				setLedgerBadge(entries.length);
+
+				summary.innerHTML = 'Market price per copy (raw NM): <strong>' + (data.market_unit_price ? ledgerMoney(data.market_unit_price) : 'n/a') + '</strong>'
+					+ ' &middot; In stock: <strong>' + (data.stock || 0) + '</strong> ' + ((data.stock || 0) === 1 ? 'copy' : 'copies')
+					+ ' &middot; Stock value: <strong>' + ledgerMoney(data.stock_value) + '</strong>';
+
+				if (entries.length === 0) {
+					container.innerHTML = '<p class="text-muted mb-0">No ledger entries for this card yet.</p>';
 					return;
 				}
 
-				var totalValue = 0;
-				var html = '<table class="table table-sm table-striped"><thead><tr><th>Qty</th><th>Condition</th><th>Language</th><th>Attributes</th><th>Added</th><th>Price</th><th>Value</th><th></th></tr></thead><tbody>';
-				data.items.forEach(function(item, index) {
-					totalValue += item.total_value;
-					var props = [];
-					if (item.first_ed === 2) props.push('1st Ed');
-					if (item.reverse_holo === 2) props.push('Rev. Holo');
-					// A slab is a different holding from the raw card, worth a
-					// multiple of it, so it is called out first.
-					if (item.grade_company) {
-						props.unshift(item.grade_company + ' ' + item.grade);
+				var html = '<table class="table table-sm align-middle mb-0"><thead><tr>'
+					+ '<th>Date</th><th>Type</th><th class="text-end">Qty</th><th class="text-end">Amount</th>'
+					+ '<th>Platform</th><th>Item</th><th>Stock / profit</th><th>Status</th><th></th></tr></thead><tbody>';
+				entries.forEach(function(e) {
+					var sale = e.kind === 'sale';
+					var item = [e.condition, e.language];
+					if (e.grade_company) item.push(e.grade_company + ' ' + (e.grade === null || e.grade === undefined ? '' : e.grade));
+					item = item.filter(Boolean).join(' / ');
+
+					var detail;
+					if (sale) {
+						var profit = Number(e.profit) || 0;
+						detail = '<span class="' + (profit >= 0 ? 'text-success' : 'text-danger') + '">' + (profit >= 0 ? '+' : '') + ledgerMoney(profit) + '</span>';
+					} else {
+						detail = (e.remaining || 0) > 0
+							? (e.remaining + ' in stock (' + ledgerMoney(e.market_value) + ')')
+							: '<span class="text-muted">sold out</span>';
 					}
 
-					// Format added_at date for display and input
-					var addedDate = '-';
-					var addedDateInput = '';
-					if (item.added_at) {
-						var d = new Date(item.added_at * 1000);
-						addedDate = d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' });
-						addedDateInput = d.toISOString().split('T')[0];
-					}
+					var status = [];
+					status.push(e.paid ? (sale ? 'received' : 'paid') : '<span class="text-warning">' + (sale ? 'payment open' : 'unpaid') + '</span>');
+					status.push(e.received ? (sale ? 'shipped' : 'arrived') : '<span class="text-warning">' + (sale ? 'not shipped' : 'not arrived') + '</span>');
 
-					// Display row
-					html += '<tr id="item-row-' + index + '">';
-					html += '<td>' + item.quantity + '</td>';
-					html += '<td><span class="badge bg-secondary">' + item.condition + '</span></td>';
-					html += '<td>' + item.language + '</td>';
-					html += '<td>' + (props.length > 0 ? props.join(', ') : '-') + '</td>';
-					html += '<td style="font-size: 0.85em; color: #6c757d;">' + addedDate + '</td>';
-					html += '<td>' + item.calculated_price.toFixed(2) + '€</td>';
-					html += '<td><strong>' + item.total_value.toFixed(2) + '€</strong></td>';
-					html += '<td class="text-nowrap">';
-					var gradeAttrs = ' data-gradecompany="' + (item.grade_company || '') + '" data-grade="' + (item.grade === null ? '' : item.grade) + '"';
-					html += '<button class="btn btn-sm btn-outline-primary edit-collection-btn me-1" data-index="' + index + '" data-condition="' + item.condition + '" data-language="' + item.language + '" data-firsted="' + item.first_ed + '" data-reverse="' + item.reverse_holo + '" data-qty="' + item.quantity + '" data-added="' + (item.added_at || '') + '"' + gradeAttrs + ' title="Edit">✎</button>';
-					html += '<button class="btn btn-sm btn-outline-danger remove-collection-btn" data-condition="' + item.condition + '" data-language="' + item.language + '" data-firsted="' + item.first_ed + '" data-reverse="' + item.reverse_holo + '"' + gradeAttrs + ' title="Remove">×</button>';
-					html += '</td>';
-					html += '</tr>';
-
-					// Edit row (hidden by default)
-					html += '<tr id="edit-row-' + index + '" style="display: none; background: #f8f9fa;">';
-					html += '<td colspan="8">';
-					html += '<div class="row g-2 align-items-end p-2">';
-					html += '<div class="col-auto"><label class="form-label mb-0 small">Qty</label><input type="number" class="form-control form-control-sm edit-qty" value="' + item.quantity + '" min="1" max="99" style="width: 60px;"></div>';
-					html += '<div class="col-auto"><label class="form-label mb-0 small">Condition</label><select class="form-select form-select-sm edit-condition">';
-					['MT', 'NM', 'EX', 'GD', 'LP', 'PL', 'PO'].forEach(function(c) {
-						html += '<option value="' + c + '"' + (c === item.condition ? ' selected' : '') + '>' + c + '</option>';
-					});
-					html += '</select></div>';
-					html += '<div class="col-auto"><label class="form-label mb-0 small">Language</label><select class="form-select form-select-sm edit-language">';
-					availableLanguages.forEach(function(lang) {
-						html += '<option value="' + lang + '"' + (lang === item.language ? ' selected' : '') + '>' + lang + '</option>';
-					});
-					html += '</select></div>';
-					html += '<div class="col-auto"><label class="form-label mb-0 small">Attributes</label><div class="d-flex gap-2">';
-					html += '<div class="form-check"><input class="form-check-input edit-firsted" type="checkbox"' + (item.first_ed === 2 ? ' checked' : '') + '><label class="form-check-label small">1st Ed</label></div>';
-					html += '<div class="form-check"><input class="form-check-input edit-reverse" type="checkbox"' + (item.reverse_holo === 2 ? ' checked' : '') + '><label class="form-check-label small">Rev Holo</label></div>';
-					html += '</div></div>';
-					html += '<div class="col-auto"><label class="form-label mb-0 small">Grading</label><div class="d-flex gap-1">';
-					html += '<select class="form-select form-select-sm edit-gradecompany" style="width: 8rem;"><option value="">Not graded</option>';
-					COLLECTION_GRADE_COMPANIES.forEach(function(c) {
-						html += '<option value="' + c[0] + '"' + (c[0] === item.grade_company ? ' selected' : '') + '>' + c[1] + '</option>';
-					});
-					html += '</select>';
-					html += '<select class="form-select form-select-sm edit-grade" style="width: 5rem;"' + (item.grade_company ? '' : ' disabled') + '>';
-					COLLECTION_GRADE_VALUES.forEach(function(g) {
-						html += '<option value="' + g + '"' + (g === item.grade ? ' selected' : '') + '>' + g + '</option>';
-					});
-					html += '</select></div></div>';
-					html += '<div class="col-auto"><label class="form-label mb-0 small">Added</label><input type="date" class="form-control form-control-sm edit-added" value="' + addedDateInput + '"></div>';
-					html += '<div class="col-auto"><button class="btn btn-sm btn-success save-edit-btn" data-index="' + index + '" data-old-condition="' + item.condition + '" data-old-language="' + item.language + '" data-old-firsted="' + item.first_ed + '" data-old-reverse="' + item.reverse_holo + '" data-old-gradecompany="' + (item.grade_company || '') + '" data-old-grade="' + (item.grade === null ? '' : item.grade) + '">Save</button></div>';
-					html += '<div class="col-auto"><button class="btn btn-sm btn-secondary cancel-edit-btn" data-index="' + index + '">Cancel</button></div>';
-					html += '</div>';
-					html += '</td>';
-					html += '</tr>';
+					html += '<tr>'
+						+ '<td>' + escapeHtml(e.date || e.month) + '</td>'
+						+ '<td><span class="badge ' + (sale ? 'bg-info' : 'bg-secondary') + '">' + (sale ? 'Sale' : 'Purchase') + '</span></td>'
+						+ '<td class="text-end">' + escapeHtml(e.quantity) + '</td>'
+						+ '<td class="text-end">' + ledgerMoney(e.amount) + '</td>'
+						+ '<td>' + escapeHtml(e.platform) + '</td>'
+						+ '<td>' + escapeHtml(item) + '</td>'
+						+ '<td>' + detail + '</td>'
+						+ '<td>' + status.join(', ') + '</td>'
+						+ '<td class="text-nowrap">'
+						+ '<a class="btn btn-sm btn-outline-primary me-1" href="/ledger?edit=' + encodeURIComponent(e.id) + '">Edit</a>'
+						+ '<button class="btn btn-sm btn-outline-danger delete-ledger-btn" data-id="' + escapeHtml(e.id) + '" title="Delete">&times;</button>'
+						+ '</td></tr>';
 				});
 				html += '</tbody></table>';
 				container.innerHTML = html;
-				document.getElementById('collectionValue').textContent = 'Total: €' + totalValue.toFixed(2);
 
-				// Add edit button handlers
-				document.querySelectorAll('.edit-collection-btn').forEach(function(btn) {
+				container.querySelectorAll('.delete-ledger-btn').forEach(function(btn) {
 					btn.addEventListener('click', function() {
-						var index = this.dataset.index;
-						document.getElementById('item-row-' + index).style.display = 'none';
-						document.getElementById('edit-row-' + index).style.display = '';
-					});
-				});
-
-				// Add cancel edit handlers
-				document.querySelectorAll('.cancel-edit-btn').forEach(function(btn) {
-					btn.addEventListener('click', function() {
-						var index = this.dataset.index;
-						document.getElementById('item-row-' + index).style.display = '';
-						document.getElementById('edit-row-' + index).style.display = 'none';
-					});
-				});
-
-				// Add save edit handlers
-				document.querySelectorAll('.save-edit-btn').forEach(function(btn) {
-					btn.addEventListener('click', function() {
-						var index = this.dataset.index;
-						var editRow = document.getElementById('edit-row-' + index);
-						var newQty = parseInt(editRow.querySelector('.edit-qty').value) || 1;
-						var newCondition = editRow.querySelector('.edit-condition').value;
-						var newLanguage = editRow.querySelector('.edit-language').value;
-						var newFirstEd = editRow.querySelector('.edit-firsted').checked ? 2 : 0;
-						var newReverse = editRow.querySelector('.edit-reverse').checked ? 2 : 0;
-						var newAddedInput = editRow.querySelector('.edit-added').value;
-						var newAddedAt = newAddedInput ? new Date(newAddedInput + 'T12:00:00').getTime() / 1000 : null;
-						var newGradeCompany = editRow.querySelector('.edit-gradecompany').value;
-						var newGrade = newGradeCompany ? parseFloat(editRow.querySelector('.edit-grade').value) : null;
-
-						editCollectionItem(
-							this.dataset.oldCondition,
-							this.dataset.oldLanguage,
-							parseInt(this.dataset.oldFirsted),
-							parseInt(this.dataset.oldReverse),
-							newCondition,
-							newLanguage,
-							newFirstEd,
-							newReverse,
-							newQty,
-							newAddedAt,
-							this.dataset.oldGradecompany || '',
-							this.dataset.oldGrade ? parseFloat(this.dataset.oldGrade) : null,
-							newGradeCompany,
-							newGrade
-						);
-					});
-				});
-
-				// Keep the grade dropdown in step with the company dropdown.
-				document.querySelectorAll('.edit-gradecompany').forEach(function(select) {
-					select.addEventListener('change', function() {
-						this.parentElement.querySelector('.edit-grade').disabled = this.value === '';
-					});
-				});
-
-				// Add remove handlers
-				document.querySelectorAll('.remove-collection-btn').forEach(function(btn) {
-					btn.addEventListener('click', function() {
-						removeFromCollection(
-							this.dataset.condition,
-							this.dataset.language,
-							parseInt(this.dataset.firsted),
-							parseInt(this.dataset.reverse),
-							this.dataset.gradecompany || '',
-							this.dataset.grade ? parseFloat(this.dataset.grade) : null
-						);
+						deleteLedgerEntry(this.getAttribute('data-id'));
 					});
 				});
 			})
-			.catch(error => {
-				console.error('Error loading collection:', error);
-				document.getElementById('collectionItems').innerHTML = '<p class="text-danger">Error loading collection.</p>';
+			.catch(function(error) {
+				console.error('Error loading ledger:', error);
+				document.getElementById('ledgerEntries').innerHTML = '<p class="text-danger">Error loading ledger.</p>';
 			});
 	}
 
-	function updateCollectionQuantity(condition, language, firstEd, reverseHolo, newQuantity) {
-		fetch('/api/collection/update', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({
-				canonical_name: canonicalName,
-				condition: condition,
-				language: language,
-				first_ed: firstEd,
-				reverse_holo: reverseHolo,
-				quantity: newQuantity
+	function deleteLedgerEntry(id) {
+		if (!confirm('Delete this ledger entry?')) return;
+		fetch('/api/ledger/entry/' + encodeURIComponent(id) + '/delete', { method: 'POST' })
+			.then(function(response) { return response.json(); })
+			.then(function(data) {
+				if (data.success) {
+					loadLedgerEntries();
+				} else {
+					alert('Failed to delete: ' + (data.message || 'Unknown error'));
+				}
 			})
-		})
-		.then(response => response.json())
-		.then(data => {
-			if (data.success) {
-				loadCollectionItems();
-			} else {
-				alert('Failed to update quantity.');
-			}
-		})
-		.catch(error => {
-			alert('Error: ' + error);
-		});
+			.catch(function(error) { alert('Error: ' + error); });
 	}
 
-	function editCollectionItem(oldCondition, oldLanguage, oldFirstEd, oldReverse, newCondition, newLanguage, newFirstEd, newReverse, newQuantity, newAddedAt, oldGradeCompany, oldGrade, newGradeCompany, newGrade) {
-		fetch('/api/collection/edit', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({
-				canonical_name: canonicalName,
-				old_condition: oldCondition,
-				old_language: oldLanguage,
-				old_first_ed: oldFirstEd,
-				old_reverse_holo: oldReverse,
-				new_condition: newCondition,
-				new_language: newLanguage,
-				new_first_ed: newFirstEd,
-				new_reverse_holo: newReverse,
-				new_quantity: newQuantity,
-				new_added_at: newAddedAt,
-				old_grade_company: oldGradeCompany || '',
-				old_grade: oldGrade === undefined ? null : oldGrade,
-				new_grade_company: newGradeCompany || '',
-				new_grade: newGrade === undefined ? null : newGrade
-			})
-		})
-		.then(response => response.json())
-		.then(data => {
-			if (data.success) {
-				loadCollectionItems();
-			} else {
-				alert('Failed to edit item: ' + (data.message || 'Unknown error'));
-			}
-		})
-		.catch(error => {
-			alert('Error: ' + error);
-		});
-	}
-
-	function removeFromCollection(condition, language, firstEd, reverseHolo, gradeCompany, grade) {
-		if (!confirm('Remove this item from your collection?')) return;
-
-		fetch('/api/collection/remove', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({
-				canonical_name: canonicalName,
-				condition: condition,
-				language: language,
-				first_ed: firstEd,
-				reverse_holo: reverseHolo,
-				grade_company: gradeCompany || '',
-				grade: grade === undefined ? null : grade
-			})
-		})
-		.then(response => response.json())
-		.then(data => {
-			if (data.success) {
-				loadCollectionItems();
-			} else {
-				alert('Failed to remove item.');
-			}
-		})
-		.catch(error => {
-			alert('Error: ' + error);
-		});
-	}
-
-	// Add to collection form handler
-	document.getElementById('addCollectionForm').addEventListener('submit', function(e) {
+	// Add to ledger form handler
+	document.getElementById('addLedgerForm').addEventListener('submit', function(e) {
 		e.preventDefault();
-		var btn = document.getElementById('addToCollectionBtn');
+
+		var btn = document.getElementById('addToLedgerBtn');
 		var btnText = document.getElementById('addBtnText');
 		var spinner = document.getElementById('addSpinner');
-
 		btn.disabled = true;
 		btnText.textContent = 'Adding...';
 		spinner.classList.remove('d-none');
 
-		var quantity = parseInt(document.getElementById('collectionQuantity').value) || 1;
-		var language = document.getElementById('collectionLanguage').value;
-		var condition = document.getElementById('collectionCondition').value;
-		var firstEd = document.getElementById('collectionFirstEd').checked ? 2 : 0;
-		var reverseHolo = document.getElementById('collectionReverseHolo').checked ? 2 : 0;
-		var addedAtInput = document.getElementById('collectionAddedAt').value;
-		var addedAt = addedAtInput ? new Date(addedAtInput + 'T12:00:00').getTime() / 1000 : null;
-		var gradeCompany = document.getElementById('collectionGradeCompany').value;
-		var grade = gradeCompany ? parseFloat(document.getElementById('collectionGrade').value) : null;
+		var gradeCompany = document.getElementById('ledgerGradeCompany').value;
+		var grade = gradeCompany ? parseFloat(document.getElementById('ledgerGrade').value) : null;
+		var product = gradeCompany ? 'graded' : (canonicalName.indexOf('_Singles_') !== -1 ? 'raw' : 'sealed');
 
-		fetch('/api/collection/add', {
+		var body = {
+			kind: document.getElementById('ledgerKind').value,
+			date: document.getElementById('ledgerDate').value || todayIso(),
+			quantity: parseInt(document.getElementById('ledgerQuantity').value) || 1,
+			amount: parseFloat(document.getElementById('ledgerAmount').value) || 0,
+			platform: document.getElementById('ledgerPlatform').value.trim(),
+			contact: document.getElementById('ledgerContact').value.trim(),
+			note: document.getElementById('ledgerNote').value.trim(),
+			paid: document.getElementById('ledgerPaid').checked,
+			received: document.getElementById('ledgerReceived').checked,
+			game: ledgerGame,
+			product: product,
+			condition: document.getElementById('ledgerCondition').value,
+			language: document.getElementById('ledgerLanguage').value,
+			grade_company: gradeCompany,
+			grade: grade,
+			canonical_name: canonicalName,
+			description: ledgerCardName + (ledgerSetName ? ' \u2013 ' + ledgerSetName : '')
+		};
+
+		fetch('/api/ledger/entry', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({
-				canonical_name: canonicalName,
-				quantity: quantity,
-				language: language,
-				condition: condition,
-				first_ed: firstEd,
-				reverse_holo: reverseHolo,
-				added_at: addedAt,
-				grade_company: gradeCompany,
-				grade: grade
-			})
+			body: JSON.stringify(body)
 		})
-		.then(response => response.json())
-		.then(data => {
+		.then(function(response) { return response.json(); })
+		.then(function(data) {
 			btn.disabled = false;
-			btnText.textContent = 'Add to Collection';
+			btnText.textContent = 'Add to ledger';
 			spinner.classList.add('d-none');
 
 			if (data.success) {
-				// Reset form
-				document.getElementById('collectionQuantity').value = 1;
-				document.getElementById('collectionFirstEd').checked = false;
-				document.getElementById('collectionReverseHolo').checked = false;
-				document.getElementById('collectionAddedAt').value = new Date().toISOString().split('T')[0];
-				document.getElementById('collectionGradeCompany').value = '';
-				document.getElementById('collectionGrade').disabled = true;
-				// Reload collection items
-				loadCollectionItems();
-				// Update tab badge
-				var tabBadge = document.querySelector('#collection-tab .badge');
-				if (!tabBadge) {
-					var tabSpan = document.querySelector('#collection-tab .nav-link-title span');
-					tabSpan.innerHTML = '&#9829; Collection <span class="badge bg-success ms-1">In Collection</span>';
-					tabSpan.style.color = '#28a745';
-				}
+				document.getElementById('ledgerQuantity').value = 1;
+				document.getElementById('ledgerAmount').value = 0;
+				document.getElementById('ledgerNote').value = '';
+				document.getElementById('ledgerContact').value = '';
+				document.getElementById('ledgerDate').value = todayIso();
+				document.getElementById('ledgerGradeCompany').value = '';
+				document.getElementById('ledgerGrade').disabled = true;
+				loadLedgerEntries();
 			} else {
-				alert('Failed to add to collection: ' + (data.message || 'Unknown error'));
+				alert('Failed to add to ledger: ' + (data.message || 'Unknown error'));
 			}
 		})
-		.catch(error => {
+		.catch(function(error) {
 			btn.disabled = false;
-			btnText.textContent = 'Add to Collection';
+			btnText.textContent = 'Add to ledger';
 			spinner.classList.add('d-none');
 			alert('Error: ' + error);
 		});
 	});
 
-	// Load collection items on page load
-	loadCollectionItems();
+	// Load ledger entries on page load
+	loadLedgerEntries();
 
 	// Download button handler
 	document.getElementById('downloadBtn').addEventListener('click', function() {
