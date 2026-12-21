@@ -281,7 +281,8 @@
       tile("Stock at cost", fmt(t.stock_cost), nfInt.format(t.stock_items) + " copies in stock") +
       tile("Stock market value", t.stock_priced_cost ? fmt(t.stock_market_value) : "—", pricedOf) +
       tile("Open", '<span style="font-size:1.2rem">' + t.unpaid + " / " + t.not_received + "</span>",
-        '<a data-status="unpaid">unpaid</a> / <a data-status="notreceived">not received</a>');
+        '<a data-status="unpaid"' + (F.status === "unpaid" ? ' class="on" title="Click again to show all"' : ' title="Show only unpaid entries"') + ">unpaid</a> / " +
+        '<a data-status="notreceived"' + (F.status === "notreceived" ? ' class="on" title="Click again to show all"' : ' title="Show only entries not received / shipped"') + ">not received</a>");
   }
 
   function renderPeriodToggle(sm) {
@@ -358,11 +359,37 @@
     $("lgEntries").innerHTML = head + "<tbody>" + out.join("") + "</tbody>";
   }
 
-  function renderChips() {
-    const chips = [];
-    if (F.month) chips.push(["month", "Month: " + fmtMonth(F.month)]);
-    if (F.card) { const l = cardLabel(F.card); chips.push(["card", "Card: " + l.name + (l.set ? " (" + l.set + ")" : "")]); }
-    $("f-chips").innerHTML = chips.map((c) => '<span class="mk-chip mk-on" data-chip="' + c[0] + '" title="Remove filter">' + esc(c[1]) + " &times;</span>").join("");
+  // Every active filter as [key, label]; the key is what a chip's × clears.
+  function activeFilters() {
+    const out = [], opt = (id, v) => { const o = [...$(id).options].find((x) => x.value === v); return o ? o.textContent : v; };
+    if (F.q) out.push(["q", "Search: " + F.q]);
+    if (F.month) out.push(["month", "Month: " + fmtMonth(F.month)]);
+    else if (F.year) out.push(["year", "Year: " + F.year]);
+    if (F.kind) out.push(["kind", F.kind === "purchase" ? "Purchases" : "Sales"]);
+    if (F.game) out.push(["game", "Game: " + (F.game === UNSET ? "(unset)" : gameLabel(F.game))]);
+    if (F.product) out.push(["product", "Product: " + (F.product === UNSET ? "(unset)" : productLabel(F.product))]);
+    if (F.platform) out.push(["platform", "Platform: " + (F.platform === UNSET ? "(unset)" : F.platform)]);
+    if (F.status) out.push(["status", "Status: " + opt("f-status", F.status)]);
+    if (F.min || F.max) out.push(["range", "Amount: " + (F.min && F.max ? F.min + " – " + F.max + " €" : F.min ? "≥ " + F.min + " €" : "≤ " + F.max + " €")]);
+    if (F.card) { const l = cardLabel(F.card); out.push(["card", "Card: " + l.name + (l.set ? " (" + l.set + ")" : "")]); }
+    return out;
+  }
+  const chipHtml = (c) => '<span class="mk-chip mk-on" data-chip="' + c[0] + '" title="Remove this filter">' + esc(c[1]) + " &times;</span>";
+  function clearFilter(key) {
+    if (key === "range") { F.min = ""; F.max = ""; }
+    else if (key === "year") { F.year = ""; F.month = ""; }
+    else F[key] = "";
+  }
+  function renderChips(shown) {
+    const chips = activeFilters();
+    $("f-chips").innerHTML = chips.map(chipHtml).join("");
+    // Same filters above the tiles: they and the charts follow the filters
+    // too, and the list's controls are far down the page.
+    const bar = $("lgActive");
+    bar.style.display = chips.length ? "" : "none";
+    if (chips.length)
+      bar.innerHTML = '<span class="lg-active-l">Filtered · ' + shown + " of " + ALL.length + " entries</span>" + chips.map(chipHtml).join("") +
+        '<button type="button" class="btn btn-sm btn-primary" data-reset="1">Reset filters</button>';
   }
 
   function syncControls(shown) {
@@ -380,7 +407,7 @@
 
   function render() {
     const list = filtered(), sm = summarize(list);
-    renderTiles(sm); renderCharts(sm); renderEntries(list); renderChips(); syncControls(list.length);
+    renderTiles(sm); renderCharts(sm); renderEntries(list); renderChips(list.length); syncControls(list.length);
     saveFiltersToUrl();
   }
 
@@ -427,14 +454,17 @@
     if (!r.success) { $("f-gone-msg").textContent = r.message || "Could not update."; $("f-gone-msg").style.display = "inline"; return; }
     await load();
   });
-  $("f-chips").addEventListener("click", (ev) => {
+  for (const id of ["f-chips", "lgActive"]) $(id).addEventListener("click", (ev) => {
+    if (ev.target.closest("[data-reset]")) { for (const k of FKEYS) F[k] = ""; render(); return; }
     const c = ev.target.closest("[data-chip]"); if (!c) return;
-    F[c.dataset.chip] = ""; render();
+    clearFilter(c.dataset.chip); render();
   });
   $("lgTiles").addEventListener("click", (ev) => {
     const a = ev.target.closest("[data-status]"); if (!a) return;
-    F.status = a.dataset.status; render();
-    $("lgEntries").scrollIntoView({ behavior: "smooth", block: "start" });
+    // A second click on the active one switches it off again.
+    const on = F.status !== a.dataset.status;
+    F.status = on ? a.dataset.status : ""; render();
+    if (on) $("lgEntries").scrollIntoView({ behavior: "smooth", block: "start" });
   });
   $("lgPeriod").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-period]"); if (!b) return;
@@ -748,6 +778,13 @@
   $("edOv").addEventListener("click", (ev) => { if (downOnBackdrop && ev.target === $("edOv")) closeEditor(); downOnBackdrop = false; });
   $("btnNewPurchase").addEventListener("click", () => openEditor({ kind: "purchase" }, { asNew: true }));
   $("btnNewSale").addEventListener("click", () => openEditor({ kind: "sale" }, { asNew: true }));
+
+  // The site header is fixed; the sticky filter bar sits right below it.
+  function syncHeaderHeight() {
+    const h = document.querySelector("header");
+    if (h) document.documentElement.style.setProperty("--lg-header-h", Math.round(h.getBoundingClientRect().bottom) + "px");
+  }
+  syncHeaderHeight(); window.addEventListener("resize", syncHeaderHeight);
 
   // ------------------------------------------------------------ boot
   initEditorSelects();

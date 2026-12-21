@@ -73,6 +73,15 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 .lg-table th.c, .lg-table td.c { text-align: center; }
 .lg-entries tbody tr.lg-row:hover { background: var(--lg-hover); }
 
+/* Sticks under the fixed site header so the active filters and Reset stay in
+   reach while scrolling the long list. */
+.lg-active { position: sticky; top: var(--lg-header-h, 90px); z-index: 40; box-shadow: 0 4px 10px rgba(0,0,0,0.08);
+	display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; padding: 8px 12px;
+	border: 1px solid var(--mk-s1); border-radius: 12px; background: color-mix(in srgb, var(--mk-s1) 8%, var(--mk-surface)); }
+.lg-active .lg-active-l { font-weight: 700; font-size: 0.88rem; margin-right: 4px; }
+.lg-active .btn { margin-left: auto; }
+#lgTiles a[data-status] { cursor: pointer; text-decoration: underline dotted; }
+#lgTiles a[data-status].on { font-weight: 700; color: var(--mk-ink); background: color-mix(in srgb, var(--mk-s1) 18%, transparent); border-radius: 4px; padding: 0 3px; text-decoration: none; }
 .lg-listhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .lg-listhead h2 { margin: 0; }
 .lg-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
@@ -183,6 +192,7 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 		</div>
 	</div>
 
+	<div class="lg-active" id="lgActive" style="display:none"></div>
 	<section class="lg-section">
 		<div class="mk-tiles" id="lgTiles"><div class="lg-sub">Loading…</div></div>
 		<div class="lg-charts">
