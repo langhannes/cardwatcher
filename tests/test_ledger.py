@@ -240,3 +240,49 @@ def test_removal_validation(tmp_path):
         book.remove_stock(s["id"], 1, "opened")
     assert normalize_entry({"kind": "sale", "amount": 1,
                             "removals": [{"quantity": 1}]})["removals"] == []
+
+
+def _lookup(unit_then):
+    """A price_of stub whose .at records what it was asked."""
+    asked = []
+
+    def price_of(entry):
+        return None
+
+    def at(entry, when):
+        asked.append((entry["canonical_name"], when))
+        return unit_then
+    price_of.at = at
+    return price_of, asked
+
+
+def test_sale_is_valued_at_its_date(tmp_path):
+    from datetime import datetime
+    book = _book(tmp_path)
+    s = book.add({"kind": "sale", "date": "2025-03-04", "quantity": 2, "amount": 70,
+                  "canonical_name": "A_B_C"})
+    price_of, asked = _lookup(40.0)
+    row = next(r for r in enrich(book.entries, price_of) if r["id"] == s["id"])
+    assert (row["market_at_sale_unit"], row["market_at_sale"], row["market_at_sale_approx"]) == (40.0, 80.0, False)
+    assert asked == [("A_B_C", datetime(2025, 3, 4, 23, 59, 59).timestamp())]
+
+
+def test_undated_sale_uses_month_end_and_card_of_its_purchases(tmp_path):
+    from datetime import datetime
+    book = _book(tmp_path)
+    p = book.add({"kind": "purchase", "amount": 10, "canonical_name": "X_Y_Z"})
+    s = book.add({"kind": "sale", "month": "2024-02", "amount": 30, "links": [{"purchase_id": p["id"]}]})
+    price_of, asked = _lookup(25.0)
+    row = next(r for r in enrich(book.entries, price_of) if r["id"] == s["id"])
+    assert row["market_at_sale"] == 25.0 and row["market_at_sale_approx"] is True
+    assert asked == [("X_Y_Z", datetime(2024, 2, 29, 23, 59, 59).timestamp())]
+
+
+def test_sale_without_a_card_or_data_has_no_market_value(tmp_path):
+    book = _book(tmp_path)
+    book.add({"kind": "sale", "amount": 30})
+    book.add({"kind": "sale", "amount": 30, "canonical_name": "A_B_C"})
+    price_of, asked = _lookup(0)
+    rows = [r for r in enrich(book.entries, price_of) if r["kind"] == "sale"]
+    assert all(r["market_at_sale"] is None for r in rows)
+    assert len(asked) == 1  # the unlinked sale never asks

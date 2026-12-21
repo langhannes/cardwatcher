@@ -124,3 +124,70 @@ def load_page(canonical_name, pages_dir=None, archive_dir=None):
             page.import_page(path)
             return page
     return None
+
+
+def estimate_price_at(page, target_time, condition, language, first_ed=0, reverse_holo=0,
+                      grade_company="", grade=None):
+    """estimate_price as of a past moment (unix time), from the tracked history.
+
+    Only listings that were on offer at ``target_time`` count, each at the
+    price it had then (``previous_prices``), and sold listings only if they
+    ended within the same window before it that estimate_price uses. Same
+    priority order and the same never-mix-graded-and-raw rule. Returns 0 when
+    the card wasn't tracked yet or nothing comparable existed.
+    """
+    from app.watcherbase import watcherbase
+
+    def _f(v):
+        try:
+            return float(v) if v else 0.0
+        except (TypeError, ValueError):
+            return 0.0
+
+    window = (GRADED_ENDED_WINDOW_DAYS if grade_company else RAW_ENDED_WINDOW_DAYS) * 24 * 3600
+    available, ended = [], []
+    for l in page.listings:
+        if l.archived or not _grade_matches(l, grade_company, grade):
+            continue
+        first, last = _f(l.first_date), _f(l.date)
+        if not first or first > target_time:
+            continue
+        if not l.ended or last >= target_time:
+            available.append(l)
+        elif target_time - last <= window:
+            ended.append(l)
+
+    def flags_match(listing, check_first_ed=True):
+        if check_first_ed:
+            if first_ed == 2 and listing.first_ed != 1:
+                return False
+            if first_ed == 0 and listing.first_ed != 0:
+                return False
+        if reverse_holo == 2 and listing.reverse_holo != 1:
+            return False
+        if reverse_holo == 0 and listing.reverse_holo != 0:
+            return False
+        return True
+
+    def matches(l):
+        return l.condition == condition and l.language == language and flags_match(l)
+
+    def matches_relaxed(l):
+        return (_condition_same_or_one_better(l.condition, condition)
+                and l.language == language and flags_match(l, check_first_ed=False))
+
+    price_then = lambda l: watcherbase.get_price_at_time(l, target_time)
+
+    exact = [l for l in available if matches(l)]
+    if exact:
+        return min(price_then(l) for l in exact)
+    exact_ended = [l for l in ended if matches(l)]
+    if exact_ended:
+        return max(exact_ended, key=lambda l: _f(l.date)).price
+    relaxed = [l for l in available if matches_relaxed(l)]
+    if relaxed:
+        return min(price_then(l) for l in relaxed)
+    if available:
+        prices = [price_then(l) for l in available]
+        return sum(prices) / len(prices)
+    return 0

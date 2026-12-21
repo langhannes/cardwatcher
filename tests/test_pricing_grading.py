@@ -90,3 +90,44 @@ def test_recent_slab_sale_prices_a_holding_with_no_live_ask():
 
 
 # --- item identity ------------------------------------------------------------
+
+
+# --- estimate_price_at: the market as it was on a past date -----------------
+
+DAY = 86400.0
+
+
+def test_price_at_uses_the_price_a_listing_had_then():
+    from app.pricing import estimate_price_at
+    t0 = 1_700_000_000.0
+    # Listed at 50 from day 0, repriced to 40 on day 10; still on offer
+    page = _FakePage([make_listing(price=40.0, first_date=t0, date=t0 + 20 * DAY,
+                                   previous_prices=[[50.0, str(t0 + 10 * DAY)]])])
+    assert estimate_price_at(page, t0 + 5 * DAY, "NM", "English") == 50.0
+    assert estimate_price_at(page, t0 + 15 * DAY, "NM", "English") == 40.0
+
+
+def test_price_at_ignores_listings_not_yet_or_no_longer_on_offer():
+    from app.pricing import estimate_price_at
+    t0 = 1_700_000_000.0
+    page = _FakePage([
+        make_listing(seller="later", price=10.0, first_date=t0 + 30 * DAY, date=t0 + 40 * DAY),
+        make_listing(seller="live", price=25.0, first_date=t0, date=t0 + 40 * DAY),
+        make_listing(seller="gone", price=5.0, first_date=t0, date=t0 + 2 * DAY, ended=True),
+    ])
+    assert estimate_price_at(page, t0 + 20 * DAY, "NM", "English") == 25.0
+    assert estimate_price_at(page, t0 - DAY, "NM", "English") == 0  # not tracked yet
+
+
+def test_price_at_falls_back_to_a_recent_sale_and_keeps_grades_apart():
+    from app.pricing import estimate_price_at
+    t0 = 1_700_000_000.0
+    page = _FakePage([
+        make_listing(seller="sold", price=30.0, first_date=t0, date=t0 + 3 * DAY, ended=True),
+        make_listing(seller="slab", price=900.0, first_date=t0, date=t0 + 40 * DAY,
+                     grade_company="PSA", grade=10.0),
+    ])
+    assert estimate_price_at(page, t0 + 5 * DAY, "NM", "English") == 30.0
+    assert estimate_price_at(page, t0 + 5 * DAY, "NM", "English", grade_company="PSA", grade=10.0) == 900.0
+    # The raw sale is outside the 7-day raw window by day 20
+    assert estimate_price_at(page, t0 + 20 * DAY, "NM", "English") == 0

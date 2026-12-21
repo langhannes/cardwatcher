@@ -22,13 +22,13 @@ TOTAL_FONT = Font(bold=True)
 ENTRY_COLUMNS = [
     ("ID", 7), ("Month", 10), ("Date", 12), ("Type", 10), ("Description", 40),
     ("Game", 14), ("Product", 16), ("Platform", 12), ("Qty", 6),
-    ("Spent €", 13), ("Received €", 13), ("Cost basis €", 13), ("Profit €", 13),
+    ("Spent €", 13), ("Received €", 13), ("Cost basis €", 13), ("Profit €", 13), ("Market at sale €", 15),
     ("In stock", 9), ("Removed from stock", 24), ("Market value €", 15), ("Paid", 7), ("Received/Shipped", 17),
     ("Contact", 18), ("Condition", 10), ("Language", 12), ("Grade", 10),
     ("CardWatcher page", 34), ("Linked purchases", 20), ("Amount formula", 18),
     ("Note", 40),
 ]
-_EUR_COLS = {"Spent €", "Received €", "Cost basis €", "Profit €", "Market value €"}
+_EUR_COLS = {"Spent €", "Received €", "Cost basis €", "Profit €", "Market at sale €", "Market value €"}
 
 SUMMARY_COLUMNS = ["Spent", "Received", "Net", "Purchases", "Sales",
                    "Cost of sales", "Realized profit", "Cumulative net"]
@@ -84,6 +84,7 @@ def _entries_sheet(ws, enriched, games, products):
             None if purchase else e["amount"],
             None if purchase else e.get("cost_basis"),
             None if purchase else e.get("profit"),
+            None if purchase else e.get("market_at_sale"),
             e.get("remaining") if purchase else None,
             _removals(e) if purchase else None,
             e.get("market_value") if purchase else None,

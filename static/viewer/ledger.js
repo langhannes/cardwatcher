@@ -329,6 +329,14 @@
     } else {
       info = '<span class="' + cls(e.profit) + '">' + signed(e.profit) + "</span>" +
         (e.cost_assumed_zero ? '<div class="lg-sub">cost 0 assumed</div>' : '<div class="lg-sub">cost ' + fmt(e.cost_basis) + "</div>");
+      if (e.market_at_sale != null) {
+        const when = e.market_at_sale_approx ? "end of " + fmtMonth(e.month) + " (no sale date)" : fmtDate(e.date);
+        const tip = "Estimated market price on " + when + ": " + fmt(e.market_at_sale_unit) + (e.quantity > 1 ? " × " + e.quantity : "") +
+          ". Cheapest comparable listing that day, from the tracked history. Your sale amount is after fees.";
+        info += '<div class="lg-sub" title="' + esc(tip) + '">market then ' + (e.market_at_sale_approx ? "~" : "≈ ") + fmt(e.market_at_sale) + "</div>";
+      } else if (e.sale_card) {
+        info += '<div class="lg-sub lg-muted" title="The linked card had no comparable listing (same grade, language) on the sale date, or wasn\'t tracked yet.">no market data then</div>';
+      }
     }
     return '<tr class="lg-row" data-id="' + e.id + '"><td class="l" style="white-space:nowrap">' + (e.date ? fmtDate(e.date) : '<span class="lg-muted">–</span>') + "</td>" +
       '<td class="l"><span class="lg-badge ' + (isP ? "lg-b-p" : "lg-b-s") + '">' + (isP ? "Purchase" : "Sale") + "</span></td>" +

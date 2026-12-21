@@ -407,7 +407,13 @@ def enrich(entries, price_of=None):
                  (copies neither sold nor removed), remaining (linkable
                  copies still held: 0 when gone), stock_cost, market_unit_price, market_value (None
                  when unpriced)
-      sales:     cost_basis, profit, cost_assumed_zero (no links)
+      sales:     cost_basis, profit, cost_assumed_zero (no links),
+                 market_at_sale_unit / market_at_sale (estimated market price
+                 of the card on the sale date, per copy / for the quantity;
+                 None when no card or no tracked data then),
+                 market_at_sale_approx (undated sale: valued at month end),
+                 sale_card (the card it was valued as: its own link or the
+                 one card of its linked purchases; "" if none)
     ``price_of(entry)`` returns a unit market price or None; it is only asked
     for purchases that still have copies in stock and are linked to a page.
     """
@@ -449,12 +455,53 @@ def enrich(entries, price_of=None):
             x["cost_basis"] = round(cost, 2)
             x["profit"] = round(e["amount"] - cost, 2)
             x["cost_assumed_zero"] = not e["links"]
+            x["market_at_sale_unit"] = x["market_at_sale"] = None
+            x["market_at_sale_approx"] = False
+            at = getattr(price_of, "at", None) if price_of else None
+            card = sale_card(e, by_id)
+            x["sale_card"] = card
+            if at and card:
+                when, approx = sale_time(e)
+                p = at(dict(e, canonical_name=card), when)
+                if p:
+                    x["market_at_sale_unit"] = round(p, 2)
+                    x["market_at_sale"] = round(p * e["quantity"], 2)
+                    x["market_at_sale_approx"] = approx
         out.append(x)
     return out
 
 
 def removed_quantity(entry):
     return sum(r["quantity"] for r in entry.get("removals") or [])
+
+
+def sale_card(sale, by_id):
+    """The card a sale is about: its own link, else the one card all of its
+    linked purchases point at."""
+    if sale.get("canonical_name"):
+        return sale["canonical_name"]
+    cards = {by_id[l["purchase_id"]].get("canonical_name") for l in sale.get("links") or []
+             if l["purchase_id"] in by_id}
+    cards.discard("")
+    cards.discard(None)
+    return cards.pop() if len(cards) == 1 else ""
+
+
+def sale_time(entry, now=None):
+    """(unix time to value a sale at, approximate?): the end of its date, or
+    for an undated one the end of its booked month; never in the future."""
+    import calendar
+    from datetime import datetime
+    now = now or time.time()
+    if entry.get("date"):
+        y, m, d = map(int, entry["date"].split("-"))
+        approx = False
+    else:
+        y, m = map(int, entry["month"].split("-"))
+        d = calendar.monthrange(y, m)[1]
+        approx = True
+    t = datetime(y, m, d, 23, 59, 59).timestamp()
+    return min(t, now), approx
 
 
 def counts_as_stock(entry):
@@ -540,25 +587,39 @@ def summarize(enriched):
 
 def make_price_lookup():
     """``price_of(entry)`` backed by tracked pages, each loaded at most once."""
-    from app.pricing import estimate_price, load_page
+    from app.pricing import estimate_price, estimate_price_at, load_page
     from app.watcherbase import watcherbase
 
     cache = {}
 
-    def price_of(entry):
-        name = entry["canonical_name"]
+    def load(name):
         if name not in cache:
             try:
                 cache[name] = load_page(name)
             except Exception as ex:  # a broken page file must not break the ledger
                 print(f"[WARNING] ledger: could not load {name}: {ex}")
                 cache[name] = None
-        page = cache[name]
+        return cache[name]
+
+    def price_of(entry):
+        page = load(entry["canonical_name"])
         if page is None:
             return None
         language = entry.get("language") or watcherbase.page_language(page) or "English"
         return estimate_price(page, entry.get("condition") or "NM", language, 0, 0,
                               entry.get("grade_company") or "", entry.get("grade"))
+
+    def price_at(entry, when):
+        """Unit market price of the entry's card at unix time ``when``."""
+        page = load(entry["canonical_name"])
+        if page is None:
+            return None
+        language = (entry.get("language") or watcherbase.page_language(page, at_time=when)
+                    or watcherbase.page_language(page) or "English")
+        return estimate_price_at(page, when, entry.get("condition") or "NM", language, 0, 0,
+                                 entry.get("grade_company") or "", entry.get("grade"))
+
+    price_of.at = price_at
     return price_of
 
 
