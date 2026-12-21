@@ -203,3 +203,40 @@ def test_bulk_update_is_all_or_nothing(tmp_path):
     assert book.get(a["id"])["gone"] is True
     with pytest.raises(ValueError):
         book.update_many([a["id"]], {"amount": 5})
+
+
+def test_partial_removal_takes_copies_out_of_stock(tmp_path):
+    book = _book(tmp_path)
+    p = book.add({"kind": "purchase", "description": "6x ETB", "quantity": 6, "amount": 300})
+    book.remove_stock(p["id"], 2, "opened", "2026-12-01")
+    book.add({"kind": "sale", "amount": 80, "links": [{"purchase_id": p["id"], "quantity": 1}]})
+    row = next(r for r in enrich(book.entries) if r["id"] == p["id"])
+    assert (row["removed_quantity"], row["sold_quantity"], row["remaining"]) == (2, 1, 3)
+    assert row["stock_cost"] == 150.0
+    assert book.get(p["id"])["removals"][0] == {"quantity": 2, "reason": "opened",
+                                                "date": "2026-12-01", "note": ""}
+
+
+def test_removed_copies_cannot_be_sold_and_vice_versa(tmp_path):
+    book = _book(tmp_path)
+    p = book.add({"kind": "purchase", "quantity": 3, "amount": 30})
+    book.remove_stock(p["id"], 2, "traded")
+    book.add({"kind": "sale", "amount": 10, "links": [{"purchase_id": p["id"]}]})
+    with pytest.raises(ValueError, match="2 removed"):
+        book.add({"kind": "sale", "amount": 10, "links": [{"purchase_id": p["id"]}]})
+    with pytest.raises(ValueError):
+        book.remove_stock(p["id"], 1, "opened")
+
+
+def test_removal_validation(tmp_path):
+    book = _book(tmp_path)
+    p = book.add({"kind": "purchase", "quantity": 2, "amount": 30})
+    s = book.add({"kind": "sale", "amount": 30})
+    with pytest.raises(ValueError):
+        book.remove_stock(p["id"], 3, "opened")
+    with pytest.raises(ValueError):
+        book.remove_stock(p["id"], 1, "eaten")
+    with pytest.raises(ValueError):
+        book.remove_stock(s["id"], 1, "opened")
+    assert normalize_entry({"kind": "sale", "amount": 1,
+                            "removals": [{"quantity": 1}]})["removals"] == []

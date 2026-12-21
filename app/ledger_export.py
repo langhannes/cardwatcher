@@ -23,7 +23,7 @@ ENTRY_COLUMNS = [
     ("ID", 7), ("Month", 10), ("Date", 12), ("Type", 10), ("Description", 40),
     ("Game", 14), ("Product", 16), ("Platform", 12), ("Qty", 6),
     ("Spent €", 13), ("Received €", 13), ("Cost basis €", 13), ("Profit €", 13),
-    ("In stock", 9), ("Market value €", 15), ("Paid", 7), ("Received/Shipped", 17),
+    ("In stock", 9), ("Removed from stock", 24), ("Market value €", 15), ("Paid", 7), ("Received/Shipped", 17),
     ("Contact", 18), ("Condition", 10), ("Language", 12), ("Grade", 10),
     ("CardWatcher page", 34), ("Linked purchases", 20), ("Amount formula", 18),
     ("Note", 40),
@@ -85,6 +85,7 @@ def _entries_sheet(ws, enriched, games, products):
             None if purchase else e.get("cost_basis"),
             None if purchase else e.get("profit"),
             e.get("remaining") if purchase else None,
+            _removals(e) if purchase else None,
             e.get("market_value") if purchase else None,
             _yn(e.get("paid")), _yn(e.get("received")),
             e.get("contact") or None, e.get("condition") or None,
@@ -104,6 +105,19 @@ def _entries_sheet(ws, enriched, games, products):
                 c.alignment = Alignment(horizontal="right")
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = f"A1:{get_column_letter(len(labels))}{max(len(enriched) + 1, 2)}"
+
+
+def _removals(e):
+    """"2× Opened (01.12.2026), 1× Traded away" plus "rest gone" for the bulk flag."""
+    from app.ledger import REMOVAL_REASONS
+    parts = []
+    for r in e.get("removals") or []:
+        when = f" ({r['date'][8:10]}.{r['date'][5:7]}.{r['date'][:4]})" if r.get("date") else ""
+        note = f": {r['note']}" if r.get("note") else ""
+        parts.append(f"{r['quantity']}× {REMOVAL_REASONS.get(r['reason'], r['reason'])}{when}{note}")
+    if e.get("gone"):
+        parts.append("rest no longer held")
+    return "; ".join(parts) or None
 
 
 def _period_table(ws, rows, key, label, month_dates):

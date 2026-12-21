@@ -593,6 +593,7 @@ def ledger_page():
     return render_template(
         'ledger.htm',
         games=ledger.GAMES, products=ledger.PRODUCTS,
+        removal_reasons=ledger.REMOVAL_REASONS,
         conditions=list(ledger.CONDITIONS),
         grading_companies=GRADING_COMPANY_CHOICES,
         default_condition=get_setting('default_condition') or 'NM',
@@ -621,6 +622,21 @@ def api_ledger_update(entry_id):
     data = request.get_json(silent=True) or {}
     try:
         entry = ledger.mutate(lambda book: book.update(entry_id, data))
+    except KeyError:
+        return _ledger_error(f"entry #{entry_id} not found", 404)
+    except (ValueError, TypeError) as e:
+        return _ledger_error(e)
+    return jsonify({"success": True, "entry": entry})
+
+
+@app.route('/api/ledger/entry/<int:entry_id>/remove-stock', methods=['POST'])
+def api_ledger_remove_stock(entry_id):
+    """Take copies of a purchase out of stock: opened, traded, given away..."""
+    data = request.get_json(silent=True) or {}
+    try:
+        entry = ledger.mutate(lambda book: book.remove_stock(
+            entry_id, data.get('quantity'), data.get('reason') or 'other',
+            data.get('date') or None, data.get('note') or ''))
     except KeyError:
         return _ledger_error(f"entry #{entry_id} not found", 404)
     except (ValueError, TypeError) as e:

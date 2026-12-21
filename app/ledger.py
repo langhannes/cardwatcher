@@ -21,10 +21,15 @@ Entry shape (all keys always present after ``normalize_entry``)::
     amount_formula  how the amount was arrived at, e.g. "=1699*0.95" (optional)
     paid            purchase: money sent; sale: money received
     received        purchase: item arrived; sale: item shipped
-    gone            purchases only: no longer held although no sale is linked
-                    (opened, traded, lost, sold before the ledger). Takes the
-                    remaining copies out of stock; they can still be linked to
-                    a sale later.
+    removals        purchases only: copies taken out of stock without a sale,
+                    [{"quantity": int, "reason": one of REMOVAL_REASONS,
+                      "date": "YYYY-MM-DD" or None, "note": str}]
+                    e.g. 2 of 6 ETBs opened, a card traded away. Removed copies
+                    can't be linked to a sale any more.
+    gone            purchases only: the rest is no longer held, details unknown
+                    (the bulk "mark as gone" for old history). Takes the
+                    remaining copies out of stock; unlike removals they can
+                    still be linked to a sale later.
     contact         free text (who)
     note            free text
     game            "" or one of GAMES (keys match CardWatcher's canonical
@@ -66,6 +71,14 @@ PRODUCTS = {
     "sealed": "Sealed",
     "accessory": "Accessory",
     "service": "Service / fees",
+    "other": "Other",
+}
+
+REMOVAL_REASONS = {
+    "opened": "Opened",
+    "traded": "Traded away",
+    "gift": "Given away",
+    "lost": "Lost / damaged",
     "other": "Other",
 }
 
@@ -182,6 +195,26 @@ def normalize_entry(data, existing=None):
                 raise ValueError("linked quantity must be at least 1")
             links.append({"purchase_id": pid, "quantity": q})
 
+    removals = []
+    if kind == "purchase":
+        for r in base.get("removals") or []:
+            q = r.get("quantity")
+            q = 1 if q in (None, "") else int(q)
+            if q < 1:
+                raise ValueError("removed quantity must be at least 1")
+            reason = _str(r.get("reason")) or "other"
+            if reason not in REMOVAL_REASONS:
+                raise ValueError(f"unknown removal reason {reason!r}")
+            rd = _str(r.get("date")) or None
+            if rd:
+                if not _DATE_RE.match(rd):
+                    raise ValueError("removal date must be YYYY-MM-DD")
+                date.fromisoformat(rd)
+            removals.append({"quantity": q, "reason": reason, "date": rd,
+                             "note": _str(r.get("note"))})
+        if sum(r["quantity"] for r in removals) > quantity:
+            raise ValueError("can't remove more copies than were bought")
+
     now = time.time()
     return {
         "id": existing["id"] if existing else base.get("id"),
@@ -196,6 +229,7 @@ def normalize_entry(data, existing=None):
         "paid": _bool(base.get("paid")),
         "received": _bool(base.get("received")),
         "gone": kind == "purchase" and _bool(base.get("gone"), default=False),
+        "removals": removals,
         "contact": _str(base.get("contact")),
         "note": _str(base.get("note")),
         "game": game,
@@ -266,11 +300,13 @@ class Ledger:
             used = sum(l["quantity"] for s in self.entries
                        if s["kind"] == "sale" and s["id"] != entry["id"]
                        for l in s["links"] if l["purchase_id"] == p["id"])
-            if used + link["quantity"] > p["quantity"]:
-                left = p["quantity"] - used
+            removed = removed_quantity(p)
+            if used + removed + link["quantity"] > p["quantity"]:
+                left = p["quantity"] - used - removed
+                extra = f", {removed} removed from stock" if removed else ""
                 raise ValueError(
                     f"purchase #{p['id']} ({p['description']}) only has {left} "
-                    f"of {p['quantity']} left to link")
+                    f"of {p['quantity']} left to link{extra}")
 
     def add(self, data):
         entry = normalize_entry(data)
@@ -295,9 +331,24 @@ class Ledger:
                        for l in s["links"] if l["purchase_id"] == entry["id"])
             if used > entry["quantity"]:
                 raise ValueError(f"{used} copies of this purchase are already linked to sales")
+            if used + removed_quantity(entry) > entry["quantity"]:
+                raise ValueError(
+                    f"only {entry['quantity'] - used} copies are not linked to sales; "
+                    f"can't remove {removed_quantity(entry)}")
         existing.clear()
         existing.update(entry)
         return existing
+
+    def remove_stock(self, entry_id, quantity, reason="other", date_=None, note=""):
+        """Take copies of a purchase out of stock (opened, traded, ...)."""
+        entry = self.get(entry_id)
+        if entry is None:
+            raise KeyError(entry_id)
+        if entry["kind"] != "purchase":
+            raise ValueError("only purchases hold stock")
+        removals = list(entry.get("removals") or []) + [
+            {"quantity": quantity, "reason": reason, "date": date_, "note": note}]
+        return self.update(entry_id, {"removals": removals})
 
     def update_many(self, entry_ids, data):
         """Apply the same fields to several entries; all or nothing."""
@@ -352,9 +403,9 @@ def enrich(entries, price_of=None):
     """Entries with cost basis, stock and market value worked out.
 
     Adds to copies of the entries:
-      purchases: unit_cost, sold_quantity, linkable (copies not yet linked
-                 to a sale), remaining (linkable copies still held: 0 when
-                 gone), stock_cost, market_unit_price, market_value (None
+      purchases: unit_cost, sold_quantity, removed_quantity, linkable
+                 (copies neither sold nor removed), remaining (linkable
+                 copies still held: 0 when gone), stock_cost, market_unit_price, market_value (None
                  when unpriced)
       sales:     cost_basis, profit, cost_assumed_zero (no links)
     ``price_of(entry)`` returns a unit market price or None; it is only asked
@@ -373,10 +424,12 @@ def enrich(entries, price_of=None):
         if e["kind"] == "purchase":
             unit = e["amount"] / e["quantity"] if e["quantity"] else 0.0
             s = sold.get(e["id"], 0)
-            linkable = max(e["quantity"] - s, 0)
+            removed = removed_quantity(e)
+            linkable = max(e["quantity"] - s - removed, 0)
             remaining = 0 if e.get("gone") else linkable
             x["unit_cost"] = round(unit, 4)
             x["sold_quantity"] = s
+            x["removed_quantity"] = removed
             x["linkable"] = linkable
             x["remaining"] = remaining
             x["stock_cost"] = round(unit * remaining, 2) if counts_as_stock(e) else 0.0
@@ -398,6 +451,10 @@ def enrich(entries, price_of=None):
             x["cost_assumed_zero"] = not e["links"]
         out.append(x)
     return out
+
+
+def removed_quantity(entry):
+    return sum(r["quantity"] for r in entry.get("removals") or [])
 
 
 def counts_as_stock(entry):

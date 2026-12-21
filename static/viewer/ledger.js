@@ -40,6 +40,12 @@
       set: (p[3] || "").replace(/-/g, " "), game: p[0] };
   }
 
+  // "2 opened, 1 traded away"
+  function removalSummary(e) {
+    const by = {};
+    for (const r of e.removals || []) by[r.reason] = (by[r.reason] || 0) + r.quantity;
+    return Object.keys(by).map((k) => by[k] + " " + ((CFG.removalReasons || {})[k] || k).toLowerCase()).join(", ");
+  }
   function cardTitle(c) { const l = cardLabel(c); return l.name + (l.set ? " (" + l.set + ")" : ""); }
 
   // ------------------------------------------------------------ state
@@ -321,7 +327,9 @@
       if (!countsAsStock(e)) info = '<span class="lg-muted">—</span>';
       else if (e.gone) info = '<span class="lg-muted" title="No longer held (opened, traded, sold before the ledger…)">gone</span>' +
         (e.sold_quantity ? '<div class="lg-sub">' + e.sold_quantity + " sold</div>" : "");
-      else info = (e.remaining > 0 ? "in stock " + e.remaining + "/" + e.quantity : '<span class="lg-muted">sold out</span>') +
+      else info = (e.remaining > 0 ? "in stock " + e.remaining + "/" + e.quantity : '<span class="lg-muted">' + (e.removed_quantity && !e.sold_quantity ? "none left" : "sold out") + "</span>") +
+        (e.remaining > 0 ? '<button type="button" class="lg-quick" data-quick="remove" title="Take copies out of stock (opened, traded, …)">− remove</button>' : "") +
+        (e.removed_quantity ? '<div class="lg-sub">' + esc(removalSummary(e)) + "</div>" : "") +
         (e.market_value != null ? '<div class="lg-sub">≈ ' + fmt(e.market_value) + "</div>" : "");
     } else {
       info = '<span class="' + cls(e.profit) + '">' + signed(e.profit) + "</span>" +
@@ -462,6 +470,7 @@
       return;
     }
     if (ev.target.closest("a")) return;
+    if (e && ev.target.closest("[data-quick='remove']")) { openEditor(e, { focus: "removal" }); return; }
     if (e) openEditor(e);
   });
   function alert_(msg) { console.error("Ledger:", msg); }
@@ -470,7 +479,7 @@
   window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { renderCharts(summarize(filtered())); }, 150); });
 
   // ------------------------------------------------------------ editor
-  const ed = { id: null, links: [], origLinks: [], canonical: "" };
+  const ed = { id: null, links: [], origLinks: [], canonical: "", removals: [] };
   let manifest = null;
   const isSale = () => $("ed-kind").value === "sale";
 
@@ -494,6 +503,7 @@
     $("ed-recv-l").textContent = s ? "Shipped" : "Arrived";
     $("ed-links-sec").style.display = s ? "" : "none";
     $("ed-gone-w").style.display = s ? "none" : "";
+    $("ed-rem-sec").style.display = s ? "none" : "";
   }
 
   function openEditor(entry, opts) {
@@ -503,6 +513,9 @@
     ed.links = opts.asNew ? [] : (e.links || []).map((l) => ({ purchase_id: l.purchase_id, quantity: l.quantity }));
     ed.origLinks = opts.asNew ? [] : (e.links || []).map((l) => ({ purchase_id: l.purchase_id, quantity: l.quantity }));
     ed.canonical = e.canonical_name || "";
+    ed.removals = opts.asNew ? [] : (e.removals || []).map((r) => Object.assign({}, r));
+    ed.sold = opts.asNew ? 0 : (e.sold_quantity || 0);
+    $("ed-rem-qty").value = 1; $("ed-rem-date").value = today(); $("ed-rem-note").value = "";
     $("edTitle").textContent = ed.id ? "Edit entry #" + ed.id : "New " + (e.kind || "purchase");
     $("ed-kind").value = e.kind || "purchase";
     $("ed-date").value = e.date !== undefined ? (e.date || "") : today();
@@ -528,11 +541,12 @@
     $("ed-err").style.display = "none";
     $("ed-confirm").style.display = "none"; $("ed-del").style.display = ed.id ? "" : "none";
     $("ed-dup").style.display = ed.id ? "" : "none";
-    setLabels(); renderCardSel(); renderLinks(); renderPicker(); updateCalc();
+    setLabels(); renderCardSel(); renderLinks(); renderPicker(); renderRemovals(); updateCalc();
     $("edOv").classList.add("open");
     document.body.style.overflow = "hidden";
     $("edOv").scrollTop = 0;
-    setTimeout(() => $("ed-desc").focus(), 30);
+    if (opts.focus === "removal") setTimeout(() => { $("ed-rem-sec").scrollIntoView({ block: "center" }); $("ed-rem-qty").focus(); $("ed-rem-qty").select(); }, 30);
+    else setTimeout(() => $("ed-desc").focus(), 30);
   }
   function closeEditor() { $("edOv").classList.remove("open"); document.body.style.overflow = ""; }
 
@@ -585,6 +599,36 @@
   });
   $("ed-card-sel").addEventListener("click", (ev) => {
     if (ev.target.closest("[data-card=unlink]")) { ed.canonical = ""; renderCardSel(); }
+  });
+
+  // ---- stock removals (purchases)
+  const removedQty = () => ed.removals.reduce((s, r) => s + r.quantity, 0);
+  const removable = () => Math.max(0, (Number($("ed-qty").value) || 0) - ed.sold - removedQty());
+  function renderRemovals() {
+    const reasons = CFG.removalReasons || {};
+    if (!$("ed-rem-reason").options.length)
+      $("ed-rem-reason").innerHTML = Object.keys(reasons).map((k) => '<option value="' + esc(k) + '">' + esc(reasons[k]) + "</option>").join("");
+    $("ed-rems").innerHTML = ed.removals.length ? ed.removals.map((r, i) =>
+      '<div class="lg-linkrow"><span><b>' + r.quantity + "× " + esc(reasons[r.reason] || r.reason) + "</b>" +
+      ' <span class="lg-sub">' + esc(r.date ? fmtDate(r.date) : "") + (r.note ? " · " + esc(r.note) : "") + "</span></span>" +
+      '<button type="button" class="btn btn-sm btn-outline-danger" data-rrm="' + i + '">Undo</button></div>').join("")
+      : '<div class="lg-sub">Nothing removed.</div>';
+    const left = removable();
+    $("ed-rem-left").textContent = left + " cop" + (left === 1 ? "y" : "ies") + " left to remove" + (ed.sold ? " (" + ed.sold + " sold)" : "") + " · saved with the entry";
+    $("ed-rem-qty").max = Math.max(left, 1);
+    $("ed-rem-add").disabled = left < 1;
+  }
+  $("ed-rems").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-rrm]"); if (!b) return;
+    ed.removals.splice(Number(b.dataset.rrm), 1); renderRemovals();
+  });
+  $("ed-rem-add").addEventListener("click", () => {
+    const q = Math.floor(Number($("ed-rem-qty").value)) || 0, left = removable();
+    if (q < 1 || q > left) { showErr("You can remove 1 to " + left + " copies."); return; }
+    $("ed-err").style.display = "none";
+    ed.removals.push({ quantity: q, reason: $("ed-rem-reason").value, date: $("ed-rem-date").value || null, note: $("ed-rem-note").value });
+    $("ed-rem-qty").value = 1; $("ed-rem-note").value = "";
+    renderRemovals();
   });
 
   function renderLinks() {
@@ -660,7 +704,7 @@
     }
     $("ed-calc").innerHTML = h;
   }
-  ["ed-amount", "ed-qty"].forEach((id) => $(id).addEventListener("input", () => { updateCalc(); if (id === "ed-qty") renderPicker(); }));
+  ["ed-amount", "ed-qty"].forEach((id) => $(id).addEventListener("input", () => { updateCalc(); if (id === "ed-qty") { renderPicker(); renderRemovals(); } }));
   $("ed-kind").addEventListener("change", () => { setLabels(); renderPicker(); updateCalc(); });
   $("ed-date").addEventListener("change", () => { if ($("ed-date").value) $("ed-month").value = monthOf($("ed-date").value); });
 
@@ -672,6 +716,7 @@
       quantity: $("ed-qty").value, amount: parseAmount($("ed-amount").value), amount_formula: $("ed-formula").value,
       paid: $("ed-paid").checked, received: $("ed-recv").checked,
       gone: kind === "purchase" && $("ed-gone").checked,
+      removals: kind === "purchase" ? ed.removals : [],
       game: $("ed-game").value, product: $("ed-product").value, condition: $("ed-cond").value, language: $("ed-lang").value,
       grade_company: gc, grade: gc && $("ed-grade").value ? Number($("ed-grade").value) : null,
       canonical_name: ed.canonical, note: $("ed-note").value,
