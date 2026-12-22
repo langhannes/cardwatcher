@@ -8,11 +8,11 @@ A Windows app for tracking CardMarket trading-card listings over time — price 
 
 ## Download
 
-**[⬇ Download CardWatcher.exe](https://github.com/langhannes/cardwatcher/raw/main/dist/CardWatcher.exe)** (Windows, ~29 MB) — no installation needed. After downloading, follow the one-time data setup in [Quick Start](#quick-start-windows) below.
+**[⬇ Download CardWatcher.exe](https://github.com/langhannes/cardwatcher/raw/main/dist/CardWatcher.exe)** (Windows, ~30 MB) — no installation needed. After downloading, follow the one-time data setup in [Quick Start](#quick-start-windows) below.
 
 ## Features
 
-- **Dashboard**: home-page overview — biggest price movers, biggest net supply losses, and pressure/divergence signals.
+- **Dashboard**: home-page overview — market indices per card game, biggest price movers, biggest net supply losses, and pressure/divergence signals.
 - **Market price**: one representative number per card (average condition, usual language) via **Floor**, **Sold**, and **Blend**, overlaid on the price chart and shown next to "From" in search.
 - **Price & sold tracking**: available and ended/sold price averages with change over 1W / 1M / 2M / 6M.
 - **From & Floor**: raw lowest and filtered buy-now price per card, each with its period change. Pick either as the search's **Price Type** (beside Available and Sold) to sort the gallery by its price, € change or % change; **Floor** is the default.
@@ -23,11 +23,11 @@ A Windows app for tracking CardMarket trading-card listings over time — price 
 - **Graded copies count as stock**: a slab on offer is still a copy you can buy, so it is included in the availability total, with the graded share shown beside it (e.g. `5 incl. 5 graded`). Prices stay raw-only, since a PSA 10 and a raw NM are not two samples of one price.
 - **Grade detection**: CardMarket has no grading field, so the grade is read from the seller's comment (`PSA 10`, `[BGS 9.5]`, `CGC Pristine 10`). Speculation about a raw card is not a slab — `PSA 10 candidate`, `PSA 10 contender`, `potential PSA 10`, `PSA 10 worthy`, `chance for PSA 10` all stay ungraded — while a real slab that speculates about a second grader (`AOG 9.5 / PSA 10 Chance`) keeps its own grade. A wrong detection can be corrected by hand on the card page; `python -m app.backfill_grades --apply` re-runs detection over all stored listings, keeping manual corrections.
 - **History**: per-listing quantity and add/sell/relist history tracked over time.
-- **Ledger**: record purchases and sales, with monthly/yearly totals, cost basis and the market value of what is still in stock.
+- **Ledger**: every purchase and sale in one place — monthly/yearly charts, paid/received tracking, cost basis and profit per sale, stock you can open or trade away, the market value of what you still hold, and an Excel export.
 - **Automated downloads**: a background priority queue refreshes all cards while letting an individual **Download** jump the line; an optional daily auto-refresh keeps data current on its own.
 - **Import & Sync page**: one place for the download queue, adding a card by URL, importing saved downloads, the download/import settings, daily auto-refresh, and data sync — reached from the **Import & Sync** button in the header.
 - **Data sync**: pull shared data, optionally push your downloads back.
-- **Search, sort & archive**: filter by name, sort by price/change/metric, archive cards you no longer track.
+- **Search, sort & archive**: live suggestions with thumbnails as you type, filter by name, sort by price/change/metric, archive cards you no longer track.
 - **Dark mode**: a ☾ / ☀ toggle in the header switches the whole app between light and dark; your choice is remembered.
 
 ## Quick Start (Windows)
@@ -70,7 +70,9 @@ The dashboard and the search gallery are rendered **client-side** in your browse
 
 ### Dashboard (home page)
 
-The home page summarises the most notable movements across all tracked cards in three panels:
+The **Market** section at the top tracks each card game as a whole: a like-for-like price index of market floors (adding a card to tracking doesn't move it), supply, cards sold or delisted per week, days of supply and sell-through, with charts of the price index, supply and weekly sales per game. Pick a game and a 4-week / 3-month / 6-month window.
+
+Below it, the most notable movements across all tracked cards in three panels:
 
 - **Biggest price movers** — the top gainers and fallers ranked by their 1-week change in the market floor. Limited to cards with at least 10 available, so thin listings don't dominate. The floor is used rather than the blended price because the blend reacts to realized sales, so a single graded/PSA copy selling for a multiple of the raw price would show up as a large "move" the ask floor never made.
 - **Net supply loss** — cards whose available supply shrank the most over the past week, i.e. are being bought up faster than they are relisted. Again limited to cards that started the week with ≥10 available.
@@ -81,15 +83,21 @@ The home page summarises the most notable movements across all tracked cards in 
 
 Use the search box or **Browse all cards** for the full gallery.
 
+### Searching
+
+![Search suggestions](image-files/search-suggest.png)
+
+The search box in the header suggests matching cards as you type, with their picture, set and game. Click one, or pick it with the arrow keys and Enter, to open the card; plain Enter (or **Show all N results**) opens the full search. Words match anywhere and in any order — `luffy st21`, `monkey d luffy` and `monkeydluffy` all find *MonkeyDLuffy ST21* — and cards whose name matches come before set-only matches, archived cards last.
+
 ### Browse all cards
 
 ![Browse all cards](image-files/search.png)
 
-A sortable gallery of every tracked card. Each card shows **Avail**, **Sold**, **From**, and **Floor** prices (each with its change for the selected period) plus a stock badge with quantity, +added/−sold, and Net Supply Change % (green = growing, red = shrinking) — all three in copies, so they read against each other. Sort by name, price, price change, lowest price, or a supply metric, over Last Download / 1W / 1M / 2M / 6M. The starting sort order, period, and price type come from **Display Defaults** in **Settings**, so the gallery opens the way you prefer.
+A sortable gallery of every tracked card. **In stock** narrows it to the cards you still hold according to your ledger, with their value. Each card shows **Avail**, **Sold**, **From**, and **Floor** prices (each with its change for the selected period) plus a stock badge with quantity, +added/−sold, and Net Supply Change % (green = growing, red = shrinking) — all three in copies, so they read against each other. Sort by name, price, price change, lowest price, or a supply metric, over Last Download / 1W / 1M / 2M / 6M. The starting sort order, period, and price type come from **Display Defaults** in **Settings**, so the gallery opens the way you prefer.
 
 ### Card detail
 
-![Card Detail View](image-files/individual-page.jpeg)
+![Card Detail View](image-files/individual-page.png)
 
 The **price chart** shows the card's value four ways:
 
@@ -100,18 +108,28 @@ The **price chart** shows the card's value four ways:
 
 Above the chart, **Market language** shows which language those price figures describe — **Floor**, **Sold** and **Blend** are all filtered to one, because an English copy and a Japanese copy of the same card are two markets at two price levels. It is worked out from every copy on offer, graded ones included, and picks the most widely printed language available (English, then Japanese, then Chinese, then Korean). That rule of thumb does get cards wrong — a Japanese-only promo with a couple of imported English slabs on it will price itself in English — so the dropdown lets you pin the language yourself; **Automatic** hands the choice back and shows what it would pick.
 
+The **Ledger** tab lists your purchases and sales of this card, what the copies you still hold are worth, and lets you add an entry straight from the card.
+
 Below the chart, the page lists every listing (seller, price, condition; rows color-coded for new / sold / quantity change), per-listing price history, country/language filters, and per-card **Download** / **Change Link** / **Archive** buttons. The filters carry across archiving, unarchiving and deleting a row, so tidying up a listing doesn't make you re-pick them; opening the card again starts unfiltered. A second **availability chart** shows existing vs. new stock and sold per day/week/month with a drainage % line (aggregated to weeks beyond 1 month, months beyond 6). Both charts share the 1M / 3M / 6M / All range buttons.
 
 ### Ledger
 
-The **Ledger** (open it at `/ledger`) records every purchase and sale, with monthly and yearly aggregation, dashboard charts and an Excel export.
+![Ledger overview](image-files/ledger.png)
 
-- **Entries**: date, quantity, amount, platform (CM, eBay, WA, IRL, ...), contact and a note. **Paid** / **received** flags track whether the money was sent (or arrived) and whether the item arrived (or shipped).
-- **Item details**: optional game, product type (raw, graded, sealed, ...), condition, language and grade.
-- **Link to a tracked card**: an entry can point at a card CardWatcher tracks. The card's **Ledger** tab then lists its entries, shows the market value of the copies still in stock, and the ledger links back to the card page.
-- **Cost basis**: link a sale to the purchases its copies came from to get the real profit. A sale without links assumes the stock cost nothing.
+The **Ledger** (header button on the dashboard, or `/ledger`) records every purchase and sale. The tiles and charts at the top follow whatever the list below is filtered to.
 
-The ledger is stored in `~/.cardwatcher_ledger.json` (path configurable in Settings under **Ledger File**, restart required). It lives outside the data repo, so it is never pushed to GitHub.
+- **Entries**: date, quantity, amount, platform (CM, eBay, WA, IRL, ...), contact and a note, plus optional game, product type (raw, graded, sealed, ...), condition, language and grade. **Paid** / **received** flags (toggle them right in the list) track whether the money moved and whether the item arrived or shipped.
+- **Totals**: spent, received, net cash flow and realized profit, per month and per year, and broken down by game, product type and platform.
+- **Link to a tracked card**: search for the card in the editor. The entry then shows the card's thumbnail and links to its page, and the card's **Ledger** tab lists it.
+- **Cost basis**: link a sale to the purchases its copies came from to get the real profit; a sale without links counts as old stock that cost nothing. The purchase row lists the sales it went to and the sale row the purchases it came from — click either to jump to the other.
+- **Stock**: what you bought minus what you sold minus what you **removed** — opened, traded away, given away or lost — with its cost and, for linked cards, its market value. **− remove** on a purchase takes copies out; **Remove filtered stock…** does it for every purchase in the current filter (handy for old history you no longer hold).
+- **Market prices**: a held copy is valued floor-style from the card's current listings (the cheapest comparable copy, never an average, so one overpriced listing can't inflate it), and every linked sale shows what the card was worth on the day you sold it (**market then**).
+- **Filters**: search, year, type, game, product, platform, status (unpaid, not received, in stock, removed, ...) and an amount range. Active filters stay visible in a bar at the top, each removable on its own, and **Reset filters** clears them all; clicking a bar in a chart filters to that month or year.
+- **Excel export**: **Export to Excel** downloads the full list plus monthly, yearly and breakdown sheets with charts.
+
+![Ledger entries](image-files/ledger-list.png)
+
+The ledger is stored in `~/.cardwatcher_ledger.json` (path configurable in Settings under **Ledger File**, restart required). It lives outside the data repo, so it is never pushed to GitHub. (The screenshots show a made-up demo ledger.)
 
 ### Syncing
 
