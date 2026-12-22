@@ -109,15 +109,13 @@ def _entries_sheet(ws, enriched, games, products):
 
 
 def _removals(e):
-    """"2× Opened (01.12.2026), 1× Traded away" plus "rest gone" for the bulk flag."""
+    """"2× Opened (01.12.2026), 1× Traded away: note"."""
     from app.ledger import REMOVAL_REASONS
     parts = []
     for r in e.get("removals") or []:
         when = f" ({r['date'][8:10]}.{r['date'][5:7]}.{r['date'][:4]})" if r.get("date") else ""
         note = f": {r['note']}" if r.get("note") else ""
         parts.append(f"{r['quantity']}× {REMOVAL_REASONS.get(r['reason'], r['reason'])}{when}{note}")
-    if e.get("gone"):
-        parts.append("rest no longer held")
     return "; ".join(parts) or None
 
 

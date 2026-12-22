@@ -179,28 +179,34 @@ def test_rename_page_moves_entries(tmp_path):
     assert len(book.for_page("new")) == 1
 
 
-def test_gone_purchase_leaves_stock_but_stays_linkable(tmp_path):
+def test_bulk_remove_rest_takes_out_only_what_is_left(tmp_path):
     book = _book(tmp_path)
-    p = book.add({"kind": "purchase", "quantity": 3, "amount": 30, "gone": True})
-    row = enrich(book.entries)[0]
-    assert (row["remaining"], row["linkable"], row["stock_cost"]) == (0, 3, 0.0)
-    book.add({"kind": "sale", "amount": 50, "links": [{"purchase_id": p["id"], "quantity": 3}]})
-    assert summarize(enrich(book.entries))["totals"]["stock_items"] == 0
+    a = book.add({"kind": "purchase", "quantity": 3, "amount": 30})
+    b = book.add({"kind": "purchase", "quantity": 1, "amount": 10})
+    s = book.add({"kind": "sale", "amount": 20, "links": [{"purchase_id": a["id"]}]})
+    book.remove_stock(b["id"], 1, "opened")
+    assert book.remove_rest([a["id"], b["id"], s["id"]], "other", "no longer held") == (1, 2)
+    rows = {r["id"]: r for r in enrich(book.entries)}
+    assert rows[a["id"]]["remaining"] == 0 and rows[a["id"]]["sold_quantity"] == 1
+    assert book.get(a["id"])["removals"][-1]["note"] == "no longer held"
+    assert summarize(list(rows.values()))["totals"]["stock_items"] == 0
+    with pytest.raises(KeyError):
+        book.remove_rest([999])
 
 
-def test_sales_are_never_gone():
-    assert normalize_entry({"kind": "sale", "amount": 1, "gone": True})["gone"] is False
+def test_old_gone_flag_is_dropped():
+    assert "gone" not in normalize_entry({"kind": "purchase", "amount": 1, "gone": True})
 
 
 def test_bulk_update_is_all_or_nothing(tmp_path):
     book = _book(tmp_path)
     a = book.add({"amount": 1})
     b = book.add({"amount": 2})
-    assert book.update_many([a["id"], b["id"]], {"gone": True}) == 2
-    assert book.get(b["id"])["gone"] is True
+    assert book.update_many([a["id"], b["id"]], {"paid": False}) == 2
+    assert book.get(b["id"])["paid"] is False
     with pytest.raises(KeyError):
-        book.update_many([a["id"], 999], {"gone": False})
-    assert book.get(a["id"])["gone"] is True
+        book.update_many([a["id"], 999], {"paid": True})
+    assert book.get(a["id"])["paid"] is False
     with pytest.raises(ValueError):
         book.update_many([a["id"]], {"amount": 5})
 

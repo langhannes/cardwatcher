@@ -644,9 +644,24 @@ def api_ledger_remove_stock(entry_id):
     return jsonify({"success": True, "entry": entry})
 
 
+@app.route('/api/ledger/bulk-remove-stock', methods=['POST'])
+def api_ledger_bulk_remove_stock():
+    """Remove every remaining copy of the given purchases from stock."""
+    data = request.get_json(silent=True) or {}
+    try:
+        touched, copies = ledger.mutate(lambda book: book.remove_rest(
+            data.get('ids') or [], data.get('reason') or 'other',
+            data.get('note') or '', data.get('date') or None))
+    except KeyError as e:
+        return _ledger_error(f"entry #{e} not found", 404)
+    except (ValueError, TypeError) as e:
+        return _ledger_error(e)
+    return jsonify({"success": True, "purchases": touched, "copies": copies})
+
+
 @app.route('/api/ledger/bulk', methods=['POST'])
 def api_ledger_bulk():
-    """Set the same fields (e.g. gone, paid) on many entries at once."""
+    """Set the same fields (e.g. paid, game) on many entries at once."""
     data = request.get_json(silent=True) or {}
     ids = data.get('ids') or []
     try:

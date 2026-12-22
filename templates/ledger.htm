@@ -265,13 +265,13 @@ html.dark .lg-totop { background: #3d5a99; }
 				<option value="unpaid">Unpaid</option>
 				<option value="notreceived">Not received / shipped</option>
 				<option value="instock">In stock</option>
-				<option value="gone">Gone (no longer held)</option>
+				<option value="removed">Removed from stock (opened, traded…)</option>
 				<option value="linked">Linked to a card</option>
 				<option value="unlinkedsales">Sales without purchase link</option>
 			</select>
-			<button type="button" class="btn btn-sm btn-outline-primary" id="f-gone" title="Purchases you no longer hold (opened, traded, sold before the ledger) stop counting as stock">Mark filtered purchases as gone…</button>
+			<button type="button" class="btn btn-sm btn-outline-primary" id="f-gone" title="Records a removal of every copy still in stock for the filtered purchases (e.g. old history you no longer hold)">Remove filtered stock…</button>
 			<span class="lg-sub" id="f-gone-msg" style="display:none"></span>
-			<button type="button" class="btn btn-sm btn-danger" id="f-gone-yes" style="display:none">Yes, mark</button>
+			<button type="button" class="btn btn-sm btn-danger" id="f-gone-yes" style="display:none">Yes, remove</button>
 			<button type="button" class="btn btn-sm btn-outline-primary" id="f-gone-no" style="display:none">Cancel</button>
 			<span class="lg-sub" id="f-count"></span>
 		</div>
@@ -299,7 +299,6 @@ html.dark .lg-totop { background: #3d5a99; }
 
 				<div class="s2 lg-chk"><input type="checkbox" id="ed-paid"><label for="ed-paid" id="ed-paid-l">Paid</label></div>
 				<div class="s2 lg-chk"><input type="checkbox" id="ed-recv"><label for="ed-recv" id="ed-recv-l">Arrived</label></div>
-				<div class="s2 lg-chk" id="ed-gone-w"><input type="checkbox" id="ed-gone"><label for="ed-gone" title="Opened, traded, lost or sold without a ledger entry: no longer counts as stock">No longer held</label></div>
 				<div class="s2"></div>
 
 				<div class="s2"><label for="ed-game">Game</label><select class="form-select form-select-sm" id="ed-game"></select></div>

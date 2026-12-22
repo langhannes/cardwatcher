@@ -105,7 +105,7 @@
         case "unpaid": if (e.paid) return false; break;
         case "notreceived": if (e.received) return false; break;
         case "instock": if (!(countsAsStock(e) && e.remaining > 0)) return false; break;
-        case "gone": if (!(e.kind === "purchase" && e.gone)) return false; break;
+        case "removed": if (!(e.kind === "purchase" && e.removed_quantity > 0)) return false; break;
         case "linked": if (!e.canonical_name) return false; break;
         case "unlinkedsales": if (!(e.kind === "sale" && !(e.links && e.links.length))) return false; break;
       }
@@ -345,8 +345,6 @@
     let info;
     if (isP) {
       if (!countsAsStock(e)) info = '<span class="lg-muted">—</span>';
-      else if (e.gone) info = '<span class="lg-muted" title="No longer held (opened, traded, sold before the ledger…)">gone</span>' +
-        (e.sold_quantity ? '<div class="lg-sub">' + e.sold_quantity + " sold</div>" : "");
       else info = (e.remaining > 0 ? "in stock " + e.remaining + "/" + e.quantity : '<span class="lg-muted">' + (e.removed_quantity && !e.sold_quantity ? "none left" : "sold out") + "</span>") +
         (e.remaining > 0 ? '<button type="button" class="lg-quick" data-quick="remove" title="Take copies out of stock (opened, traded, …)">− remove</button>' : "") +
         (e.removed_quantity ? '<div class="lg-sub">' + esc(removalSummary(e)) + "</div>" : "") +
@@ -471,13 +469,15 @@
   bindFilter("f-min", "min", "input"); bindFilter("f-max", "max", "input");
   $("f-clear").addEventListener("click", () => { for (const k of FKEYS) F[k] = ""; render(); });
 
-  // Bulk "gone": the imported history has hundreds of purchases that are long
+  // Bulk removal: the imported history has hundreds of purchases that are long
   // opened or sold, and without this every one of them would count as stock.
-  function bulkTargets() { return filtered().filter((e) => e.kind === "purchase" && !e.gone && countsAsStock(e) && e.remaining > 0); }
+  // Recorded as ordinary removals ("Other: no longer held"), undoable per entry.
+  function bulkTargets() { return filtered().filter((e) => e.kind === "purchase" && countsAsStock(e) && e.remaining > 0); }
   $("f-gone").addEventListener("click", () => {
     const n = bulkTargets().length;
     if (!n) { $("f-gone-msg").textContent = "No purchases in stock among the filtered entries."; $("f-gone-msg").style.display = "inline"; return; }
-    $("f-gone-msg").textContent = "Mark " + n + " filtered purchase" + (n === 1 ? "" : "s") + " as no longer held?";
+    const copies = bulkTargets().reduce((t, e) => t + e.remaining, 0);
+    $("f-gone-msg").textContent = "Remove all " + copies + " cop" + (copies === 1 ? "y" : "ies") + " still in stock from " + n + " filtered purchase" + (n === 1 ? "" : "s") + "?";
     $("f-gone-msg").style.display = "inline";
     $("f-gone-yes").style.display = $("f-gone-no").style.display = "inline-block";
   });
@@ -486,7 +486,7 @@
   $("f-gone-yes").addEventListener("click", async () => {
     const ids = bulkTargets().map((e) => e.id);
     hideBulk();
-    const r = await post("/api/ledger/bulk", { ids, fields: { gone: true } });
+    const r = await post("/api/ledger/bulk-remove-stock", { ids, reason: "other", note: "no longer held", date: today() });
     if (!r.success) { $("f-gone-msg").textContent = r.message || "Could not update."; $("f-gone-msg").style.display = "inline"; return; }
     await load();
   });
@@ -560,7 +560,6 @@
     $("ed-paid-l").textContent = s ? "Payment received" : "Paid";
     $("ed-recv-l").textContent = s ? "Shipped" : "Arrived";
     $("ed-links-sec").style.display = s ? "" : "none";
-    $("ed-gone-w").style.display = s ? "none" : "";
     $("ed-rem-sec").style.display = s ? "none" : "";
   }
 
@@ -586,7 +585,6 @@
     $("ed-formula").value = e.amount_formula || "";
     $("ed-paid").checked = e.paid !== undefined ? !!e.paid : true;
     $("ed-recv").checked = e.received !== undefined ? !!e.received : true;
-    $("ed-gone").checked = !!e.gone;
     $("ed-game").value = e.game || "";
     $("ed-product").value = e.product || "";
     $("ed-cond").value = e.condition !== undefined ? e.condition : (CFG.defaultCondition || "");
@@ -614,8 +612,7 @@
 
   const purchaseById = (id) => ALL.find((x) => x.id === id && x.kind === "purchase");
   const origQty = (pid) => { const l = ed.origLinks.find((x) => x.purchase_id === pid); return l ? l.quantity : 0; };
-  // Copies still free to link: a "gone" purchase is out of stock but can still
-  // be the source of a sale entered later.
+  // Copies still free to link: neither sold elsewhere nor removed from stock.
   const availFor = (p) => (p.linkable != null ? p.linkable : p.remaining) + origQty(p.id);
 
   function renderCardSel() {
@@ -774,7 +771,6 @@
       description: $("ed-desc").value, platform: $("ed-platform").value, contact: $("ed-contact").value,
       quantity: $("ed-qty").value, amount: parseAmount($("ed-amount").value), amount_formula: $("ed-formula").value,
       paid: $("ed-paid").checked, received: $("ed-recv").checked,
-      gone: kind === "purchase" && $("ed-gone").checked,
       removals: kind === "purchase" ? ed.removals : [],
       game: $("ed-game").value, product: $("ed-product").value, condition: $("ed-cond").value, language: $("ed-lang").value,
       grade_company: gc, grade: gc && $("ed-grade").value ? Number($("ed-grade").value) : null,

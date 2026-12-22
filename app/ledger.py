@@ -26,10 +26,6 @@ Entry shape (all keys always present after ``normalize_entry``)::
                       "date": "YYYY-MM-DD" or None, "note": str}]
                     e.g. 2 of 6 ETBs opened, a card traded away. Removed copies
                     can't be linked to a sale any more.
-    gone            purchases only: the rest is no longer held, details unknown
-                    (the bulk "mark as gone" for old history). Takes the
-                    remaining copies out of stock; unlike removals they can
-                    still be linked to a sale later.
     contact         free text (who)
     note            free text
     game            "" or one of GAMES (keys match CardWatcher's canonical
@@ -228,7 +224,6 @@ def normalize_entry(data, existing=None):
         "amount_formula": _str(base.get("amount_formula")),
         "paid": _bool(base.get("paid")),
         "received": _bool(base.get("received")),
-        "gone": kind == "purchase" and _bool(base.get("gone"), default=False),
         "removals": removals,
         "contact": _str(base.get("contact")),
         "note": _str(base.get("note")),
@@ -350,9 +345,32 @@ class Ledger:
             {"quantity": quantity, "reason": reason, "date": date_, "note": note}]
         return self.update(entry_id, {"removals": removals})
 
+    def remove_rest(self, entry_ids, reason="other", note="", date_=None):
+        """Take every copy still in stock out of each purchase (the bulk "no
+        longer held" for old history). Returns (purchases touched, copies).
+        Sales are skipped; so are purchases with nothing left."""
+        touched = copies = 0
+        sold = {}
+        for s in self.entries:
+            if s["kind"] == "sale":
+                for l in s["links"]:
+                    sold[l["purchase_id"]] = sold.get(l["purchase_id"], 0) + l["quantity"]
+        for i in entry_ids:
+            e = self.get(i)
+            if e is None:
+                raise KeyError(i)
+            if e["kind"] != "purchase":
+                continue
+            left = e["quantity"] - sold.get(e["id"], 0) - removed_quantity(e)
+            if left > 0:
+                self.remove_stock(e["id"], left, reason, date_, note)
+                touched += 1
+                copies += left
+        return touched, copies
+
     def update_many(self, entry_ids, data):
         """Apply the same fields to several entries; all or nothing."""
-        allowed = {"gone", "paid", "received", "game", "product", "platform"}
+        allowed = {"paid", "received", "game", "product", "platform"}
         bad = set(data) - allowed
         if bad:
             raise ValueError(f"bulk edit can't change {sorted(bad)}")
@@ -406,8 +424,8 @@ def enrich(entries, price_of=None):
       purchases: unit_cost, sold_quantity, sold_to (the linked sales:
                  sale_id, date, month, quantity, revenue and profit for these
                  copies, platform, contact), removed_quantity, linkable
-                 (copies neither sold nor removed), remaining (linkable
-                 copies still held: 0 when gone), stock_cost, market_unit_price, market_value (None
+                 (copies neither sold nor removed), remaining (= linkable:
+                 copies still held), stock_cost, market_unit_price, market_value (None
                  when unpriced)
       sales:     cost_basis, profit, cost_assumed_zero (no links),
                  market_at_sale_unit / market_at_sale (estimated market price
@@ -441,7 +459,7 @@ def enrich(entries, price_of=None):
             s = sold.get(e["id"], 0)
             removed = removed_quantity(e)
             linkable = max(e["quantity"] - s - removed, 0)
-            remaining = 0 if e.get("gone") else linkable
+            remaining = linkable
             x["unit_cost"] = round(unit, 4)
             x["sold_quantity"] = s
             x["removed_quantity"] = removed
