@@ -116,6 +116,13 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 @media (max-width: 700px) { .lg-remadd { grid-template-columns: 1fr 1fr; } }
 .lg-quick { border: 1px solid var(--mk-grid); background: var(--mk-surface); color: var(--mk-muted); border-radius: 6px; font-size: 0.72rem; padding: 0 6px; margin-left: 6px; cursor: pointer; line-height: 1.5; }
 .lg-quick:hover { color: var(--mk-ink); border-color: var(--mk-muted); }
+/* Corner badge: back to the start of the entry list from anywhere. */
+.lg-totop { position: fixed; right: 22px; bottom: 22px; z-index: 1400; width: 46px; height: 46px; border-radius: 50%;
+	border: none; background: #012169; color: #fff; font-size: 1.35rem; line-height: 1; box-shadow: 0 4px 14px rgba(0,0,0,0.3);
+	cursor: pointer; opacity: 0; pointer-events: none; transform: translateY(8px); transition: opacity .15s ease, transform .15s ease; }
+.lg-totop.show { opacity: 0.92; pointer-events: auto; transform: none; }
+.lg-totop:hover { opacity: 1; background: #0b3a9e; }
+html.dark .lg-totop { background: #3d5a99; }
 .lg-refs { margin-top: 2px; display: flex; flex-direction: column; gap: 1px; }
 .lg-ref { font-size: 0.75rem; color: var(--mk-muted); cursor: pointer; text-decoration: none; white-space: nowrap; }
 .lg-ref:hover { color: var(--mk-s1); text-decoration: underline; }
@@ -237,7 +244,7 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 	</section>
 
 	<section class="lg-section">
-		<div class="lg-listhead">
+		<div class="lg-listhead" id="lgListTop">
 			<h2>Entries</h2>
 			<button type="button" class="btn btn-lg btn-primary" id="f-clear">Reset filters</button>
 		</div>
@@ -358,6 +365,7 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 			</div>
 		</div>
 	</div>
+	<button type="button" class="lg-totop" id="lgToTop" aria-label="Go to the entry list" title="Go to the entry list">&uarr;</button>
 	<datalist id="dl-platform"></datalist>
 	<datalist id="dl-contact"></datalist>
 	<div class="lg-tip" id="lgTip"></div>

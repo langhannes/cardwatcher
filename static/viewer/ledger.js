@@ -444,6 +444,7 @@
     const list = filtered(), sm = summarize(list);
     renderTiles(sm); renderCharts(sm); renderEntries(list); renderChips(list.length); syncControls(list.length);
     saveFiltersToUrl();
+    syncToTop();
   }
 
   function populateSelects() {
@@ -603,13 +604,13 @@
     $("ed-dup").style.display = ed.id ? "" : "none";
     setLabels(); renderCardSel(); renderLinks(); renderPicker(); renderRemovals(); updateCalc();
     defaultRemovalQty();
-    $("edOv").classList.add("open");
+    $("edOv").classList.add("open"); syncToTop();
     document.body.style.overflow = "hidden";
     $("edOv").scrollTop = 0;
     if (opts.focus === "removal") setTimeout(() => { $("ed-rem-sec").scrollIntoView({ block: "center" }); $("ed-rem-qty").focus(); $("ed-rem-qty").select(); }, 30);
     else setTimeout(() => $("ed-desc").focus(), 30);
   }
-  function closeEditor() { $("edOv").classList.remove("open"); document.body.style.overflow = ""; }
+  function closeEditor() { $("edOv").classList.remove("open"); document.body.style.overflow = ""; syncToTop(); }
 
   const purchaseById = (id) => ALL.find((x) => x.id === id && x.kind === "purchase");
   const origQty = (pid) => { const l = ed.origLinks.find((x) => x.purchase_id === pid); return l ? l.quantity : 0; };
@@ -822,6 +823,26 @@
     if (h) document.documentElement.style.setProperty("--lg-header-h", Math.round(h.getBoundingClientRect().bottom) + "px");
   }
   syncHeaderHeight(); window.addEventListener("resize", syncHeaderHeight);
+
+  // Corner badge to the start of the entry list. Lands just below the fixed
+  // header and the sticky filter bar; arrow shows which way the list is.
+  function listOffset() {
+    const bar = $("lgActive");
+    let off = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--lg-header-h")) || 90) + 12;
+    if (bar.style.display !== "none") off += bar.offsetHeight + 8;
+    return off;
+  }
+  function syncToTop() {
+    const top = $("lgListTop").getBoundingClientRect().top, off = listOffset(), btn = $("lgToTop");
+    const away = top < off - 40 || top > innerHeight - 80;   // list start not on screen
+    btn.classList.toggle("show", away && !$("edOv").classList.contains("open"));
+    btn.innerHTML = top < off ? "&uarr;" : "&darr;";
+  }
+  $("lgToTop").addEventListener("click", () => {
+    window.scrollTo({ top: $("lgListTop").getBoundingClientRect().top + scrollY - listOffset(), behavior: "smooth" });
+  });
+  window.addEventListener("scroll", syncToTop, { passive: true });
+  window.addEventListener("resize", syncToTop);
 
   // ------------------------------------------------------------ boot
   initEditorSelects();
