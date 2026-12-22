@@ -271,11 +271,13 @@
 
   function archiveHtml(cfgv) {
     let html = '<h1 class="page-header">Archive</h1>';
-    const term = cfgv.q.toLowerCase();
+    // Word by word, like the active cards above: "monkey d luffy st21" finds
+    // MonkeyDLuffy-ST21 here too (a single phrase never matched it).
+    const terms = cfgv.q.toLowerCase().split(/\s+/).filter(Boolean);
     const archived = (MANIFEST.archived || []).slice().sort((a, b) => (a.canonical < b.canonical ? -1 : 1));
     archived.forEach((card) => {
       const fileName = card.canonical + ".json";
-      if (term && fileName.toLowerCase().indexOf(term) === -1) return;
+      if (terms.length && !terms.every((t) => fileName.toLowerCase().indexOf(t) !== -1)) return;
       const articleName = card.canonical.split("_").pop().replace(/-/g, " ");
       html +=
         '<div class="d-flex mb-4 col-12 col-sm-6 col-md-4 col-lg-2">' +

@@ -538,7 +538,6 @@
 
   // ------------------------------------------------------------ editor
   const ed = { id: null, links: [], origLinks: [], canonical: "", removals: [] };
-  let manifest = null;
   const isSale = () => $("ed-kind").value === "sale";
 
   function initEditorSelects() {
@@ -628,42 +627,17 @@
       '<a class="btn btn-sm btn-outline-primary" target="_blank" rel="noopener" href="' + esc(cardHref(ed.canonical)) + '">Open card page</a>';
   }
 
-  async function ensureManifest() {
-    if (manifest) return manifest;
-    try {
-      const d = await (await fetch("/api/manifest")).json();
-      // hay: the whole canonical name, with CamelCase split ("MonkeyDLuffy" ->
-      // "monkey d luffy") and kept joined, so either spelling matches.
-      // name: just the card-name segment, for ranking.
-      const words = (t) => t.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").replace(/[-_]/g, " ").toLowerCase();
-      const mk = (x, archived) => {
-        const c = typeof x === "string" ? x : (x.canonical || x.name || "");
-        if (!c) return null;
-        const name = c.split("_").slice(4).join(" ");
-        return { c, archived, hay: c.toLowerCase().replace(/[-_]/g, " ") + " " + words(c), name: name.toLowerCase().replace(/-/g, " ") + " " + words(name) };
-      };
-      manifest = (d.cards || []).map((x) => mk(x, false)).concat((d.archived || []).map((x) => mk(x, true))).filter(Boolean);
-    } catch (e) { manifest = []; }
-    return manifest;
-  }
+  // Same matcher and ranking as the header search (static/viewer/cw-suggest.js).
   $("ed-card-search").addEventListener("input", async () => {
-    const words = $("ed-card-search").value.toLowerCase().split(/\s+/).filter(Boolean);
-    const box = $("ed-card-results");
-    if (!words.length) { box.innerHTML = ""; return; }
-    const m = await ensureManifest();
-    // Every match, best first: all words in the card's name before matches
-    // that need the set, active before archived, then by name. (This used to
-    // stop at the first 15 in file order, which hid e.g. an English promo
-    // behind 15 Japanese ones.)
-    const rank = (x) => (words.every((w) => x.name.indexOf(w) >= 0) ? 0 : 2) + (x.archived ? 1 : 0);
-    const all = m.filter((x) => words.every((w) => x.hay.indexOf(w) >= 0))
-      .sort((a, b) => rank(a) - rank(b) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    const LIMIT = 100, hits = all.slice(0, LIMIT);
+    const q = $("ed-card-search").value, box = $("ed-card-results");
+    if (!q.trim()) { box.innerHTML = ""; return; }
+    const LIMIT = 100, { hits, total } = await window.CWCardSearch.match(q, LIMIT);
+    if ($("ed-card-search").value !== q) return;   // typed on meanwhile
     box.innerHTML = hits.length ? hits.map((x) => {
       const l = cardLabel(x.c);
       return '<div class="it" data-c="' + esc(x.c) + '"><img loading="lazy" src="/data/images/' + esc(encodeURIComponent(x.c)) + '.jpg" alt="" onerror="this.style.visibility=\'hidden\'">' +
         "<div><b>" + esc(l.name) + '</b><div class="lg-sub">' + esc(l.set) + " · " + esc(l.game) + (x.archived ? " · archived" : "") + "</div></div></div>";
-    }).join("") + (all.length > LIMIT ? '<div class="lg-sub p-2">' + (all.length - LIMIT) + " more — add a word (set, number, language…) to narrow it down.</div>" : "")
+    }).join("") + (total > LIMIT ? '<div class="lg-sub p-2">' + (total - LIMIT) + " more — add a word (set, number, language…) to narrow it down.</div>" : "")
       : '<div class="lg-sub p-2">No tracked card matches.</div>';
   });
   $("ed-card-results").addEventListener("click", (ev) => {
