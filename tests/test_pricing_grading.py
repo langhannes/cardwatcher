@@ -131,3 +131,39 @@ def test_price_at_falls_back_to_a_recent_sale_and_keeps_grades_apart():
     assert estimate_price_at(page, t0 + 5 * DAY, "NM", "English", grade_company="PSA", grade=10.0) == 900.0
     # The raw sale is outside the 7-day raw window by day 20
     assert estimate_price_at(page, t0 + 20 * DAY, "NM", "English") == 0
+
+
+# --- floor-style ladder -------------------------------------------------------
+
+def test_one_expensive_ask_never_lifts_the_price():
+    """Aegislash: a GD copy, only NM asks at 79 / 119.99 / 2500. The old last
+    resort averaged them to ~900; a better-condition copy is a ceiling, so
+    take the cheapest of those instead."""
+    now = time.time()
+    page = _FakePage([make_listing(seller=s, price=p, condition="NM", language="Japanese",
+                                   date=now, first_date=now - DAY)
+                      for s, p in (("a", 79.0), ("b", 119.99), ("c", 2500.0))])
+    assert estimate_price(page, "GD", "Japanese") == 79.0
+
+
+def test_worse_condition_asks_never_price_a_better_copy_directly():
+    """NM wanted, only an LP and a PO ask in the language: those undervalue an
+    NM copy, so the market floor (not the PO) is used."""
+    now = time.time()
+    page = _FakePage([
+        make_listing(seller="lp", price=850.0, condition="LP", language="Japanese", date=now, first_date=now - DAY),
+        make_listing(seller="po", price=40.0, condition="PO", language="Korean", date=now, first_date=now - DAY),
+    ])
+    price = estimate_price(page, "NM", "Japanese")
+    assert price >= 850.0
+
+
+def test_last_resort_is_the_cheapest_not_the_average():
+    """Nothing in the wanted language: the cheapest comparable listing, so a
+    lone 5000 ask can't drag the number up."""
+    now = time.time()
+    page = _FakePage([
+        make_listing(seller="a", price=30.0, condition="NM", language="German", date=now, first_date=now - DAY),
+        make_listing(seller="b", price=5000.0, condition="NM", language="German", date=now, first_date=now - DAY),
+    ])
+    assert estimate_price(page, "NM", "Klingon") == 30.0

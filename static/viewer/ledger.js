@@ -590,7 +590,10 @@
     $("ed-game").value = e.game || "";
     $("ed-product").value = e.product || "";
     $("ed-cond").value = e.condition !== undefined ? e.condition : (CFG.defaultCondition || "");
-    $("ed-lang").value = e.language || "";
+    // Keep a value typed before this was a dropdown, even if it isn't listed.
+    const lang = e.language || "", sel = $("ed-lang");
+    if (lang && ![...sel.options].some((o) => o.value === lang)) sel.add(new Option(lang, lang));
+    sel.value = lang;
     $("ed-gc").value = e.grade_company || "";
     $("ed-grade").value = e.grade != null ? String(e.grade) : "";
     $("ed-note").value = e.note || "";

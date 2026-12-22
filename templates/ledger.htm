@@ -299,7 +299,14 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 				<div class="s2"><label for="ed-product">Product</label><select class="form-select form-select-sm" id="ed-product"></select></div>
 				<div class="s2"><label for="ed-cond">Condition</label><select class="form-select form-select-sm" id="ed-cond"></select></div>
 
-				<div class="s2"><label for="ed-lang">Language</label><input type="text" class="form-control form-control-sm" id="ed-lang" list="dl-lang" autocomplete="off"></div>
+				<div class="s2"><label for="ed-lang">Language</label><select class="form-select form-select-sm" id="ed-lang" title="Used to value the card; automatic picks the card's market language">
+					<option value="">(card's market language)</option>
+					<option>English</option><option>Japanese</option><option>German</option><option>French</option>
+					<option>Italian</option><option>Spanish</option><option>Portuguese</option><option>Korean</option>
+					<option>S-Chinese</option><option>T-Chinese</option>
+					<optgroup label="More"><option>Russian</option><option>Dutch</option><option>Polish</option>
+					<option>Czech</option><option>Hungarian</option><option>Indonesian</option></optgroup>
+				</select></div>
 				<div class="s2"><label for="ed-gc">Grading company</label><select class="form-select form-select-sm" id="ed-gc"></select></div>
 				<div class="s2"><label for="ed-grade">Grade</label><select class="form-select form-select-sm" id="ed-grade"></select></div>
 
@@ -353,7 +360,6 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 	</div>
 	<datalist id="dl-platform"></datalist>
 	<datalist id="dl-contact"></datalist>
-	<datalist id="dl-lang"><option>English</option><option>Japanese</option><option>German</option><option>French</option><option>Italian</option><option>Spanish</option><option>Korean</option><option>S-Chinese</option><option>T-Chinese</option><option>Portuguese</option><option>Russian</option></datalist>
 	<div class="lg-tip" id="lgTip"></div>
 </div>
 </main>

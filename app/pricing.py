@@ -33,83 +33,110 @@ def _grade_matches(listing, grade_company, grade):
     return not listing.is_graded()
 
 
-def _condition_same_or_one_better(listing_condition, target_condition):
+def _condition_at_least(listing_condition, target_condition):
+    """Same condition or any better one (MT is best)."""
     try:
-        listing_idx = CONDITION_GRADES.index(listing_condition)
-        target_idx = CONDITION_GRADES.index(target_condition)
-        # Listing can be same grade or one better (lower index = better)
-        return target_idx - 1 <= listing_idx <= target_idx
+        return CONDITION_GRADES.index(listing_condition) <= CONDITION_GRADES.index(target_condition)
     except ValueError:
         return listing_condition == target_condition
 
 
+def _as_float(v):
+    try:
+        return float(v) if v else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _estimate(page, at_time, condition, language, first_ed, reverse_holo, grade_company, grade):
+    """The floor-style price ladder behind estimate_price / estimate_price_at.
+
+    ``at_time`` None means now. Every step takes the cheapest qualifying
+    listing, never an average: one wildly priced ask must not move the value
+    (an 850 EUR "price" for a ~80 EUR card came from averaging in a 2500 one).
+
+    1. Cheapest exact match (condition, language, first-ed, reverse-holo).
+    2. Latest sale of an exact match within the ended window.
+    3. Cheapest same-language copy in the same or any *better* condition. A
+       better copy is worth at least as much, so this never overstates by
+       more than the condition gap -- and a worse-condition ask is never used
+       to price a better copy.
+    4. Raw only: the card's market floor (watcherbase: low percentile of
+       outlier-filtered same-language asks), the number the card page shows.
+    5. Cheapest comparable listing of any condition/language.
+    Grading is matched exactly throughout; 0 when there is nothing at all.
+    """
+    from app.watcherbase import watcherbase
+
+    now = at_time is None
+    t = time.time() if now else at_time
+    window = (GRADED_ENDED_WINDOW_DAYS if grade_company else RAW_ENDED_WINDOW_DAYS) * 24 * 3600
+
+    available, ended = [], []
+    for l in page.listings:
+        if l.archived or not _grade_matches(l, grade_company, grade):
+            continue
+        if now:
+            if not l.ended:
+                available.append(l)
+            elif l.date and t - _as_float(l.date) <= window:
+                ended.append(l)
+            continue
+        first, last = _as_float(l.first_date), _as_float(l.date)
+        if not first or first > t:
+            continue
+        if not l.ended or last >= t:
+            available.append(l)
+        elif t - last <= window:
+            ended.append(l)
+
+    price = (lambda l: l.price) if now else (lambda l: watcherbase.get_price_at_time(l, t))
+
+    def flags_match(l):
+        if first_ed == 2 and l.first_ed != 1:
+            return False
+        if first_ed == 0 and l.first_ed != 0:
+            return False
+        if reverse_holo == 2 and l.reverse_holo != 1:
+            return False
+        if reverse_holo == 0 and l.reverse_holo != 0:
+            return False
+        return True
+
+    exact = [l for l in available if l.condition == condition and l.language == language and flags_match(l)]
+    if exact:
+        return min(price(l) for l in exact)
+
+    exact_ended = [l for l in ended if l.condition == condition and l.language == language and flags_match(l)]
+    if exact_ended:
+        return max(exact_ended, key=lambda l: (_as_float(l.last_date) if now else 0) or _as_float(l.date)).price
+
+    better = [l for l in available if l.language == language and _condition_at_least(l.condition, condition)
+              and (l.reverse_holo == 0 if reverse_holo == 0 else l.reverse_holo == 1 if reverse_holo == 2 else True)]
+    if better:
+        return min(price(l) for l in better)
+
+    if not grade_company:
+        try:
+            floor = watcherbase.calculate_market_prices(page, at_time=at_time, lang=language).get("floor") or 0
+        except Exception:
+            floor = 0
+        if floor > 0:
+            return floor
+
+    if available:
+        return min(price(l) for l in available)
+    return 0
+
+
 def estimate_price(page, condition, language, first_ed=0, reverse_holo=0,
                    grade_company="", grade=None):
-    """
-    Realistic market price for one copy of a card with specific attributes.
-
-    Priority order:
-    1. Lowest available listing with exact match (condition, language, first_ed, reverse_holo)
-    2. Latest ended listing with exact match
-    3. Relaxed match: ignore first_ed, allow condition one grade better
-    4. Overall average of available listings
+    """Market price now for one copy with these attributes (see _estimate).
 
     first_ed / reverse_holo use the UI convention 0 = unchecked, 2 = checked;
     listings use 0 = no, 1 = yes, 2 = unknown. Returns 0 when there is no data.
     """
-    # Exclude archived listings, and anything that is not the same product as
-    # what is held: pricing a slab off raw listings (or vice versa) is the single
-    # biggest way this number can be wrong.
-    available = [l for l in page.listings if not l.ended and not l.archived
-                 and _grade_matches(l, grade_company, grade)]
-    # Only consider recently ended listings, to avoid misleading old prices. The
-    # window is far wider for slabs: a card has dozens of raw listings turning
-    # over constantly, but often a single PSA 10 that sells once a quarter, and a
-    # 7-day window would leave nearly every graded holding priced at 0.
-    window_days = GRADED_ENDED_WINDOW_DAYS if grade_company else RAW_ENDED_WINDOW_DAYS
-    cutoff = time.time() - window_days * 24 * 3600
-    ended = [l for l in page.listings if l.ended and not l.archived
-             and l.date and float(l.date) >= cutoff
-             and _grade_matches(l, grade_company, grade)]
-
-    def flags_match(listing, check_first_ed=True):
-        if check_first_ed:
-            if first_ed == 2 and listing.first_ed != 1:
-                return False
-            if first_ed == 0 and listing.first_ed != 0:
-                return False
-        if reverse_holo == 2 and listing.reverse_holo != 1:
-            return False
-        if reverse_holo == 0 and listing.reverse_holo != 0:
-            return False
-        return True
-
-    def matches(listing):
-        return (listing.condition == condition and listing.language == language
-                and flags_match(listing))
-
-    def matches_relaxed(listing):
-        return (_condition_same_or_one_better(listing.condition, condition)
-                and listing.language == language
-                and flags_match(listing, check_first_ed=False))
-
-    exact_available = [l for l in available if matches(l)]
-    if exact_available:
-        return min(l.price for l in exact_available)
-
-    exact_ended = [l for l in ended if matches(l)]
-    if exact_ended:
-        latest = max(exact_ended, key=lambda l: l.last_date or l.date or 0)
-        return latest.price
-
-    relaxed_available = [l for l in available if matches_relaxed(l)]
-    if relaxed_available:
-        return min(l.price for l in relaxed_available)
-
-    if available:
-        return sum(l.price for l in available) / len(available)
-
-    return 0
+    return _estimate(page, None, condition, language, first_ed, reverse_holo, grade_company, grade)
 
 
 def load_page(canonical_name, pages_dir=None, archive_dir=None):
@@ -128,66 +155,8 @@ def load_page(canonical_name, pages_dir=None, archive_dir=None):
 
 def estimate_price_at(page, target_time, condition, language, first_ed=0, reverse_holo=0,
                       grade_company="", grade=None):
-    """estimate_price as of a past moment (unix time), from the tracked history.
-
-    Only listings that were on offer at ``target_time`` count, each at the
-    price it had then (``previous_prices``), and sold listings only if they
-    ended within the same window before it that estimate_price uses. Same
-    priority order and the same never-mix-graded-and-raw rule. Returns 0 when
-    the card wasn't tracked yet or nothing comparable existed.
-    """
-    from app.watcherbase import watcherbase
-
-    def _f(v):
-        try:
-            return float(v) if v else 0.0
-        except (TypeError, ValueError):
-            return 0.0
-
-    window = (GRADED_ENDED_WINDOW_DAYS if grade_company else RAW_ENDED_WINDOW_DAYS) * 24 * 3600
-    available, ended = [], []
-    for l in page.listings:
-        if l.archived or not _grade_matches(l, grade_company, grade):
-            continue
-        first, last = _f(l.first_date), _f(l.date)
-        if not first or first > target_time:
-            continue
-        if not l.ended or last >= target_time:
-            available.append(l)
-        elif target_time - last <= window:
-            ended.append(l)
-
-    def flags_match(listing, check_first_ed=True):
-        if check_first_ed:
-            if first_ed == 2 and listing.first_ed != 1:
-                return False
-            if first_ed == 0 and listing.first_ed != 0:
-                return False
-        if reverse_holo == 2 and listing.reverse_holo != 1:
-            return False
-        if reverse_holo == 0 and listing.reverse_holo != 0:
-            return False
-        return True
-
-    def matches(l):
-        return l.condition == condition and l.language == language and flags_match(l)
-
-    def matches_relaxed(l):
-        return (_condition_same_or_one_better(l.condition, condition)
-                and l.language == language and flags_match(l, check_first_ed=False))
-
-    price_then = lambda l: watcherbase.get_price_at_time(l, target_time)
-
-    exact = [l for l in available if matches(l)]
-    if exact:
-        return min(price_then(l) for l in exact)
-    exact_ended = [l for l in ended if matches(l)]
-    if exact_ended:
-        return max(exact_ended, key=lambda l: _f(l.date)).price
-    relaxed = [l for l in available if matches_relaxed(l)]
-    if relaxed:
-        return min(price_then(l) for l in relaxed)
-    if available:
-        prices = [price_then(l) for l in available]
-        return sum(prices) / len(prices)
-    return 0
+    """estimate_price as of a past moment (unix time), from the tracked history:
+    only listings on offer then, each at the price it had then, and sales
+    that ended within the window before it. 0 when the card wasn't tracked yet
+    or nothing comparable existed."""
+    return _estimate(page, target_time, condition, language, first_ed, reverse_holo, grade_company, grade)
