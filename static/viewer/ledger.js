@@ -318,7 +318,7 @@
   function soldToHtml(list) {
     const shown = list.slice(0, 3).map((r) => refLine(r.sale_id,
       "→ sold " + r.quantity + "× · " + esc(when(r)) + ' · <span class="' + cls(r.profit) + '">' + fmt(r.revenue) + "</span>",
-      "Open sale #" + r.sale_id + (r.platform ? " (" + r.platform + ")" : "") + ": " + fmt(r.revenue) + " for " + r.quantity +
+      "Go to sale #" + r.sale_id + (r.platform ? " (" + r.platform + ")" : "") + ": " + fmt(r.revenue) + " for " + r.quantity +
         (r.quantity === 1 ? " copy" : " copies") + ", profit " + signed(r.profit)));
     if (list.length > 3) shown.push('<span class="lg-sub">+ ' + (list.length - 3) + " more sales</span>");
     return '<div class="lg-refs">' + shown.join("") + "</div>";
@@ -328,7 +328,7 @@
       const p = ALL.find((x) => x.id === l.purchase_id);
       const name = p ? (p.description || "#" + p.id) : "#" + l.purchase_id;
       return refLine(l.purchase_id, "← " + l.quantity + "× from " + esc(name.length > 28 ? name.slice(0, 27) + "…" : name) + (p ? " · " + esc(when(p)) : ""),
-        "Open purchase #" + l.purchase_id + (p ? ": " + name + ", unit cost " + fmt(p.unit_cost) : ""));
+        "Go to purchase #" + l.purchase_id + (p ? ": " + name + ", unit cost " + fmt(p.unit_cost) : ""));
     });
     if (links.length > 3) shown.push('<span class="lg-sub">+ ' + (links.length - 3) + " more</span>");
     return '<div class="lg-refs">' + shown.join("") + "</div>";
@@ -527,7 +527,7 @@
       return;
     }
     const ref = ev.target.closest("[data-open]");
-    if (ref) { const other = ALL.find((x) => x.id === Number(ref.dataset.open)); if (other) openEditor(other); return; }
+    if (ref) { jumpTo(Number(ref.dataset.open)); return; }
     if (ev.target.closest("a")) return;
     if (e && ev.target.closest("[data-quick='remove']")) { openEditor(e, { focus: "removal" }); return; }
     if (e) openEditor(e);
@@ -828,6 +828,17 @@
     if (bar.style.display !== "none") off += bar.offsetHeight + 8;
     return off;
   }
+  // Scroll the list to another entry and flash it (the purchase <-> sale
+  // links). If the current filters hide it, they are reset first.
+  function jumpTo(id) {
+    const row = () => document.querySelector('tr.lg-row[data-id="' + id + '"]');
+    if (!ALL.some((x) => x.id === id)) return;
+    if (!row()) { for (const k of FKEYS) F[k] = ""; render(); }
+    const r = row(); if (!r) return;
+    window.scrollTo({ top: r.getBoundingClientRect().top + scrollY - listOffset() - 40, behavior: "smooth" });
+    r.classList.remove("lg-flash"); void r.offsetWidth; r.classList.add("lg-flash");
+  }
+
   function syncToTop() {
     const top = $("lgListTop").getBoundingClientRect().top, off = listOffset(), btn = $("lgToTop");
     const away = top < off - 40 || top > innerHeight - 80;   // list start not on screen

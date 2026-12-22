@@ -123,6 +123,8 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 .lg-totop.show { opacity: 0.92; pointer-events: auto; transform: none; }
 .lg-totop:hover { opacity: 1; background: #0b3a9e; }
 html.dark .lg-totop { background: #3d5a99; }
+@keyframes lg-flash { 0%, 30% { background: color-mix(in srgb, var(--mk-s4) 35%, transparent); } 100% { background: transparent; } }
+.lg-entries tr.lg-row.lg-flash > td { animation: lg-flash 2.2s ease-out; }
 .lg-refs { margin-top: 2px; display: flex; flex-direction: column; gap: 1px; }
 .lg-ref { font-size: 0.75rem; color: var(--mk-muted); cursor: pointer; text-decoration: none; white-space: nowrap; }
 .lg-ref:hover { color: var(--mk-s1); text-decoration: underline; }
