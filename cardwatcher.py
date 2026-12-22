@@ -2,6 +2,7 @@ import argparse
 import logging
 import os
 import json
+import time
 import webbrowser
 import threading
 
@@ -26,7 +27,7 @@ if __name__ == '__main__':
     _startup_args = _early_init()
 
 # Now import app modules - they will get the correct paths
-from flask import Flask, render_template, request, redirect, jsonify, send_from_directory
+from flask import Flask, render_template, request, redirect, jsonify, send_from_directory, Response
 from flask_session import Session
 from app.language_libraries import *
 from app.grading_libraries import COMPANY_LABELS, COMPANY_ORDER
@@ -38,14 +39,9 @@ from app.grading_libraries import COMPANY_LABELS, COMPANY_ORDER
 # still a slab, and marking it as such keeps it out of the raw price pool.
 GRADING_COMPANY_CHOICES = [[c, COMPANY_LABELS.get(c, c)] for c in COMPANY_ORDER]
 from app.watcherbase import watcherbase
-import app.watchersearch as watchersearch
 import app.dashboard as dashboard
 from app.download_manager import download_manager
-from app.collection import (
-    Collection, calculate_collection_price, calculate_collection_value,
-    update_value_history, get_value_history, backfill_value_history,
-    load_pages_for_collection
-)
+import app.ledger as ledger
 from app.sync import sync_manager
 from app.rename import rename_page
 from app.config import PAGES_DIR, ARCHIVE_DIR, IMAGES_DIR, CHANGES_DIR, DOWNLOADS_DIR, get_setting, load_settings
@@ -159,10 +155,9 @@ def cardwatcher():
             watcherbase.update_price_history_for_page(page)
             return redirect(f'/?name={page_name}')
 
-        # Get collection items for this page
+        # Ledger entries linked to this card (count for the tab badge)
         canonical_name = page_name[:-5] if page_name.endswith('.json') else page_name
-        collection = Collection().load()
-        collection_items = collection.get_items_for_page(canonical_name)
+        ledger_count = len(ledger.Ledger().load().for_page(canonical_name))
 
         # Load price history data for this page
         price_info = {
@@ -218,11 +213,11 @@ def cardwatcher():
             is_archived=page.isArchived,
             page_name=page_name,
             canonical_name=canonical_name,
-            collection_items=collection_items,
-            in_collection=len(collection_items) > 0,
+            ledger_count=ledger_count,
+            ledger_game=_ledger_game(canonical_name),
             price_info=price_info)
     # No specific page requested. Show the full search grid only when explicitly
-    # asked (Browse all / collection view); otherwise the landing is the dashboard.
+    # asked (Browse all / in-stock view); otherwise the landing is the dashboard.
     elif request.args.get('view') == 'search' or request.args.get('collection', '') == 'true':
         # Client-side grid (see above).
         return _render_search_shell()
@@ -400,13 +395,12 @@ def api_manifest():
     return jsonify(viewer.build_manifest())
 
 
-# Collection API routes
 @app.route('/api/listing/grade', methods=['POST'])
 def set_listing_grade():
     """Correct (or clear) the grade parsed out of a listing's comment.
 
     POST rather than a query-param link like archive/delete because it carries
-    two values, and it matches the /api/collection/* style. The grade is stored
+    two values, and it matches the other /api/* POST routes. The grade is stored
     with source 'manual' so the next import does not parse over it.
     """
     data = request.get_json()
@@ -563,7 +557,7 @@ def rename_page_route():
     """Point a tracked card at a new CardMarket URL after the product moved.
 
     POST rather than a query-param link like archive because it carries typed
-    user input. The whole identity moves (page file, image, metrics, collection
+    user input. The whole identity moves (page file, image, metrics, ledger
     entries), so the caller has to reload under the returned page name.
     """
     data = request.get_json(silent=True) or {}
@@ -573,288 +567,168 @@ def rename_page_route():
     return jsonify(rename_page(data['page_name'], data['url']))
 
 
-@app.route('/api/collection', methods=['GET'])
-def get_collection():
-    """Get full collection with calculated prices."""
-    collection = Collection().load()
-    total_value, item_count, items_with_prices = calculate_collection_value(collection)
+# --------------------------------------------------------------------------
+# Ledger (purchases and sales; replaced the old collection, see app/ledger.py)
+# --------------------------------------------------------------------------
 
-    items_data = []
-    for item, price in items_with_prices:
-        item_dict = item.to_dict()
-        item_dict['calculated_price'] = round(price, 2)
-        item_dict['total_value'] = round(price * item.quantity, 2)
-        items_data.append(item_dict)
-
-    return jsonify({
-        "items": items_data,
-        "total_value": round(total_value, 2),
-        "item_count": item_count,
-        "updated_at": collection.updated_at
-    })
+def _ledger_game(canonical_name):
+    """The ledger's game key for a tracked card, from its canonical name."""
+    first = (canonical_name or '').split('_', 1)[0]
+    return first if first in ledger.GAMES else ''
 
 
-@app.route('/api/collection/add', methods=['POST'])
-def add_to_collection():
-    """Add item to collection."""
-    data = request.get_json()
-    if not data or 'canonical_name' not in data:
-        return jsonify({"success": False, "message": "Missing canonical_name"})
+def _ledger_view():
+    """All entries enriched with cost basis / stock / market value, plus aggregates."""
+    book = ledger.Ledger().load()
+    enriched = ledger.enrich(book.entries, ledger.make_price_lookup())
+    return book, enriched, ledger.summarize(enriched)
 
-    collection = Collection().load()
-    item = collection.add_item(
-        canonical_name=data['canonical_name'],
-        condition=data.get('condition', 'NM'),
-        language=data.get('language', 'English'),
-        first_ed=data.get('first_ed', 0),
-        reverse_holo=data.get('reverse_holo', 0),
-        quantity=data.get('quantity', 1),
-        added_at=data.get('added_at'),
-        grade_company=data.get('grade_company', ''),
-        grade=data.get('grade')
+
+def _ledger_error(e, status=400):
+    return jsonify({"success": False, "message": str(e)}), status
+
+
+@app.route('/ledger')
+def ledger_page():
+    return render_template(
+        'ledger.htm',
+        games=ledger.GAMES, products=ledger.PRODUCTS,
+        removal_reasons=ledger.REMOVAL_REASONS,
+        conditions=list(ledger.CONDITIONS),
+        grading_companies=GRADING_COMPANY_CHOICES,
+        default_condition=get_setting('default_condition') or 'NM',
     )
 
-    # Calculate price for the added item
-    page = watcherbase.get_page(data['canonical_name'] + '.json')
-    price = 0
-    if page:
-        price = calculate_collection_price(
-            page, item.condition, item.language, item.first_ed, item.reverse_holo,
-            item.grade_company, item.grade
-        )
 
-    return jsonify({
-        "success": True,
-        "item": item.to_dict(),
-        "calculated_price": round(price, 2)
-    })
+@app.route('/api/ledger', methods=['GET'])
+def api_ledger():
+    book, enriched, summary = _ledger_view()
+    return jsonify({"entries": enriched, "summary": summary,
+                    "updated_at": book.updated_at})
 
 
-@app.route('/api/collection/update', methods=['POST'])
-def update_collection_item():
-    """Update item quantity in collection."""
-    data = request.get_json()
-    if not data or 'canonical_name' not in data:
-        return jsonify({"success": False, "message": "Missing canonical_name"})
-
-    collection = Collection().load()
-    success = collection.update_item(
-        canonical_name=data['canonical_name'],
-        condition=data.get('condition', 'NM'),
-        language=data.get('language', 'English'),
-        first_ed=data.get('first_ed', 0),
-        reverse_holo=data.get('reverse_holo', 0),
-        quantity=data.get('quantity', 1),
-        grade_company=data.get('grade_company', ''),
-        grade=data.get('grade')
-    )
-
-    return jsonify({"success": success})
+@app.route('/api/ledger/entry', methods=['POST'])
+def api_ledger_add():
+    data = request.get_json(silent=True) or {}
+    try:
+        entry = ledger.mutate(lambda book: book.add(data))
+    except (ValueError, TypeError) as e:
+        return _ledger_error(e)
+    return jsonify({"success": True, "entry": entry})
 
 
-@app.route('/api/collection/edit', methods=['POST'])
-def edit_collection_item():
-    """Edit an item's attributes in collection."""
-    data = request.get_json()
-    if not data or 'canonical_name' not in data:
-        return jsonify({"success": False, "message": "Missing canonical_name"})
-
-    collection = Collection().load()
-    success = collection.edit_item(
-        canonical_name=data['canonical_name'],
-        old_condition=data.get('old_condition'),
-        old_language=data.get('old_language'),
-        old_first_ed=data.get('old_first_ed'),
-        old_reverse_holo=data.get('old_reverse_holo'),
-        new_condition=data.get('new_condition'),
-        new_language=data.get('new_language'),
-        new_first_ed=data.get('new_first_ed'),
-        new_reverse_holo=data.get('new_reverse_holo'),
-        new_quantity=data.get('new_quantity', 1),
-        new_added_at=data.get('new_added_at'),
-        old_grade_company=data.get('old_grade_company', ''),
-        old_grade=data.get('old_grade'),
-        new_grade_company=data.get('new_grade_company', ''),
-        new_grade=data.get('new_grade')
-    )
-
-    return jsonify({"success": success})
+@app.route('/api/ledger/entry/<int:entry_id>', methods=['POST'])
+def api_ledger_update(entry_id):
+    data = request.get_json(silent=True) or {}
+    try:
+        entry = ledger.mutate(lambda book: book.update(entry_id, data))
+    except KeyError:
+        return _ledger_error(f"entry #{entry_id} not found", 404)
+    except (ValueError, TypeError) as e:
+        return _ledger_error(e)
+    return jsonify({"success": True, "entry": entry})
 
 
-@app.route('/api/collection/remove', methods=['POST'])
-def remove_from_collection():
-    """Remove item from collection."""
-    data = request.get_json()
-    if not data or 'canonical_name' not in data:
-        return jsonify({"success": False, "message": "Missing canonical_name"})
-
-    collection = Collection().load()
-    removed = collection.remove_item(
-        canonical_name=data['canonical_name'],
-        condition=data.get('condition'),
-        language=data.get('language'),
-        first_ed=data.get('first_ed'),
-        reverse_holo=data.get('reverse_holo'),
-        grade_company=data.get('grade_company', ''),
-        grade=data.get('grade')
-    )
-
-    return jsonify({
-        "success": len(removed) > 0,
-        "removed_count": len(removed)
-    })
+@app.route('/api/ledger/entry/<int:entry_id>/remove-stock', methods=['POST'])
+def api_ledger_remove_stock(entry_id):
+    """Take copies of a purchase out of stock: opened, traded, given away..."""
+    data = request.get_json(silent=True) or {}
+    try:
+        entry = ledger.mutate(lambda book: book.remove_stock(
+            entry_id, data.get('quantity'), data.get('reason') or 'other',
+            data.get('date') or None, data.get('note') or ''))
+    except KeyError:
+        return _ledger_error(f"entry #{entry_id} not found", 404)
+    except (ValueError, TypeError) as e:
+        return _ledger_error(e)
+    return jsonify({"success": True, "entry": entry})
 
 
-@app.route('/api/collection/value', methods=['GET'])
-def get_collection_value():
-    """Get total collection value."""
-    collection = Collection().load()
-    total_value, item_count, _ = calculate_collection_value(collection)
-
-    # Update history with today's value
-    update_value_history(collection)
-
-    return jsonify({
-        "total_value": round(total_value, 2),
-        "item_count": item_count,
-        "card_count": len(collection.get_canonical_names())
-    })
-
-
-@app.route('/api/collection/value-history', methods=['GET'])
-def get_collection_value_history():
-    """
-    Get collection value history for graphing.
-
-    Query params:
-        period: '2w', '2m', '6m', or '1y' (default: '2m')
-        mode: 'acquisition' or 'portfolio' (default: 'acquisition')
-            - acquisition: shows value based on when items were added
-            - portfolio: treats all items as always owned (pure market performance)
-
-    Returns JSON:
-    {
-        "labels": ["2024-02-01", "2024-02-02", ...],
-        "values": [1234.56, 1240.00, ...],
-        "current_value": 1300.00,
-        "change": 65.44,
-        "change_percent": 5.3
-    }
-    """
-    period = request.args.get('period', '2m')
-    mode = request.args.get('mode', 'acquisition')
-    if mode not in ('acquisition', 'portfolio'):
-        mode = 'acquisition'
-
-    period_days = {
-        '2w': 14,
-        '2m': 60,
-        '6m': 180,
-        '1y': 365
-    }.get(period, 60)
-
-    collection = Collection().load()
-
-    # If collection is empty, return empty data
-    if not collection.items:
-        return jsonify({
-            "labels": [],
-            "values": [],
-            "current_value": 0,
-            "change": 0,
-            "change_percent": 0
-        })
-
-    # Load pages once for all calculations
-    pages_cache = load_pages_for_collection(collection)
-
-    # Ensure today's value is recorded
-    update_value_history(collection, pages_cache, mode=mode)
-
-    # Select appropriate backfill marker based on mode
-    backfilled_to = collection.history_backfilled_to if mode == 'acquisition' else collection.portfolio_backfilled_to
-
-    # Check if backfill needed
-    if not backfilled_to:
-        backfill_value_history(collection, period_days, pages_cache, mode=mode)
-    else:
-        # Check if we need to backfill further
-        from datetime import date, timedelta
-        target_start = date.today() - timedelta(days=period_days)
-        try:
-            backfilled_date = date.fromisoformat(backfilled_to)
-            if backfilled_date > target_start:
-                backfill_value_history(collection, period_days, pages_cache, mode=mode)
-        except (ValueError, TypeError):
-            backfill_value_history(collection, period_days, pages_cache, mode=mode)
-
-    # Get history data
-    history = get_value_history(collection, period_days, mode=mode)
-
-    if not history:
-        return jsonify({
-            "labels": [],
-            "values": [],
-            "current_value": 0,
-            "change": 0,
-            "change_percent": 0
-        })
-
-    labels = [h[0] for h in history]
-    values = [h[1] for h in history]
-
-    current = values[-1] if values else 0
-    earliest = values[0] if values else 0
-    change = current - earliest
-    change_percent = (change / earliest * 100) if earliest > 0 else 0
-
-    return jsonify({
-        "labels": labels,
-        "values": values,
-        "current_value": round(current, 2),
-        "change": round(change, 2),
-        "change_percent": round(change_percent, 1)
-    })
+@app.route('/api/ledger/bulk-remove-stock', methods=['POST'])
+def api_ledger_bulk_remove_stock():
+    """Remove every remaining copy of the given purchases from stock."""
+    data = request.get_json(silent=True) or {}
+    try:
+        touched, copies = ledger.mutate(lambda book: book.remove_rest(
+            data.get('ids') or [], data.get('reason') or 'other',
+            data.get('note') or '', data.get('date') or None))
+    except KeyError as e:
+        return _ledger_error(f"entry #{e} not found", 404)
+    except (ValueError, TypeError) as e:
+        return _ledger_error(e)
+    return jsonify({"success": True, "purchases": touched, "copies": copies})
 
 
-@app.route('/api/collection/for-page/<path:canonical_name>', methods=['GET'])
-def get_collection_for_page(canonical_name):
-    """Get collection items for a specific page."""
-    # Remove .json extension if present
+@app.route('/api/ledger/bulk', methods=['POST'])
+def api_ledger_bulk():
+    """Set the same fields (e.g. paid, game) on many entries at once."""
+    data = request.get_json(silent=True) or {}
+    ids = data.get('ids') or []
+    try:
+        count = ledger.mutate(lambda book: book.update_many(ids, data.get('fields') or {}))
+    except KeyError as e:
+        return _ledger_error(e, 404)
+    except (ValueError, TypeError) as e:
+        return _ledger_error(e)
+    return jsonify({"success": True, "updated": count})
+
+
+@app.route('/api/ledger/entry/<int:entry_id>/delete', methods=['POST'])
+def api_ledger_delete(entry_id):
+    if not ledger.mutate(lambda book: book.delete(entry_id)):
+        return _ledger_error(f"entry #{entry_id} not found", 404)
+    return jsonify({"success": True})
+
+
+@app.route('/api/ledger/for-page/<path:canonical_name>', methods=['GET'])
+def api_ledger_for_page(canonical_name):
+    """Ledger entries linked to one card, valued off that card's listings."""
     if canonical_name.endswith('.json'):
         canonical_name = canonical_name[:-5]
-
-    collection = Collection().load()
-    items = collection.get_items_for_page(canonical_name)
-
-    # Calculate prices for each item
-    page = watcherbase.get_page(canonical_name + '.json')
-    items_data = []
-    for item in items:
-        item_dict = item.to_dict()
-        price = 0
-        if page:
-            price = calculate_collection_price(
-                page, item.condition, item.language, item.first_ed, item.reverse_holo,
-                item.grade_company, item.grade
-            )
-        item_dict['calculated_price'] = round(price, 2)
-        item_dict['total_value'] = round(price * item.quantity, 2)
-        items_data.append(item_dict)
-
+    book = ledger.Ledger().load()
+    price_of = ledger.make_price_lookup()
+    # Enrich the whole book: a sale's cost basis can come from a purchase that
+    # is linked to a different card (or none).
+    enriched = [e for e in ledger.enrich(book.entries, price_of)
+                if e["canonical_name"] == canonical_name]
+    stock = [e for e in enriched if e["kind"] == "purchase" and e.get("remaining")
+             and ledger.counts_as_stock(e)]
+    reference = price_of({"canonical_name": canonical_name}) or 0
     return jsonify({
-        "items": items_data,
-        "in_collection": len(items) > 0
+        "entries": enriched,
+        "market_unit_price": round(reference, 2),
+        "stock": sum(e["remaining"] for e in stock),
+        "stock_value": round(sum(e["market_value"] or 0 for e in stock), 2),
     })
+
+
+@app.route('/api/ledger/holdings', methods=['GET'])
+def api_ledger_holdings():
+    """Linked copies in stock per card, for the search grid's "In stock" view."""
+    book = ledger.Ledger().load()
+    items = ledger.holdings(ledger.enrich(book.entries, ledger.make_price_lookup()))
+    return jsonify({"items": items})
+
+
+@app.route('/api/ledger/export.xlsx', methods=['GET'])
+def api_ledger_export():
+    from app.ledger_export import build_workbook
+    _, enriched, summary = _ledger_view()
+    data = build_workbook(enriched, summary)
+    stamp = time.strftime('%Y-%m-%d')
+    return Response(
+        data,
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': f'attachment; filename="cardwatcher-ledger-{stamp}.xlsx"'})
 
 
 # Settings routes
 @app.route('/settings')
 def settings_page():
     """Render settings page."""
-    from app.config import load_settings, COLLECTION_FILE
+    from app.config import load_settings, LEDGER_FILE
     settings = load_settings()
-    return render_template('settings.htm', settings=settings, collection_file=COLLECTION_FILE)
+    return render_template('settings.htm', settings=settings, ledger_file=LEDGER_FILE)
 
 
 @app.route('/api/settings', methods=['GET'])
@@ -877,7 +751,7 @@ def save_settings_api():
     restart_required = False
 
     # Track which settings require restart
-    restart_keys = ['port', 'show_console', 'data_dir', 'collection_file']
+    restart_keys = ['port', 'show_console', 'data_dir', 'ledger_file']
 
     for key, value in data.items():
         if key in restart_keys and settings.get(key) != value:
@@ -917,9 +791,9 @@ def browse_data_dir():
         return jsonify({"success": False, "message": f"Error opening folder browser: {str(e)}"})
 
 
-@app.route('/api/settings/browse-collection-file', methods=['POST'])
-def browse_collection_file():
-    """Open a file browser dialog for selecting collection file."""
+@app.route('/api/settings/browse-ledger-file', methods=['POST'])
+def browse_ledger_file():
+    """Open a file browser dialog for selecting the ledger file."""
     import sys
     try:
         if sys.platform == 'win32':
@@ -929,10 +803,10 @@ def browse_collection_file():
             root.withdraw()
             root.wm_attributes('-topmost', 1)
             file_path = filedialog.asksaveasfilename(
-                title="Select Collection File",
+                title="Select Ledger File",
                 defaultextension=".json",
                 filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
-                initialfile=".cardwatcher_collection.json"
+                initialfile=".cardwatcher_ledger.json"
             )
             root.destroy()
             if file_path:

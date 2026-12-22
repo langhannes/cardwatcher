@@ -29,6 +29,9 @@ a = Analysis(
         'undetected_chromedriver',
         'bs4',
         'lxml',
+        # Ledger Excel export: imported lazily inside its route
+        'app.ledger_export',
+        'openpyxl',
     ],
     hookspath=[],
     hooksconfig={},

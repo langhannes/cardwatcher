@@ -3,7 +3,7 @@
 CardMarket moves products around now and then -- a set gets a new slug, a card
 gets a "-V1" suffix -- and for us the URL *is* the identity: the canonical name
 is the URL path with '/' turned into '_', and the page file, the card image, the
-metrics in price_history.json and the collection entries are all keyed by it.
+metrics in price_history.json and the ledger entries are all keyed by it.
 Downloading a moved product under its new URL would therefore start a second,
 empty history next to the old one instead of continuing it. Renaming migrates
 the whole key in one go, so the existing history simply carries on.
@@ -123,26 +123,18 @@ def _rename_price_history(old, new):
     return True
 
 
-def _rename_collection(old, new):
-    """Repoint collection items at the new name. Returns how many moved."""
-    from app.collection import Collection
+def _rename_ledger(old, new):
+    """Repoint ledger entries at the new name. Returns how many moved."""
+    from app.ledger import mutate
 
-    collection = Collection().load()
-    moved = 0
-    for item in collection.items:
-        if item.canonical_name == old:
-            item.canonical_name = new
-            moved += 1
-    if moved:
-        collection.save()
-    return moved
+    return mutate(lambda ledger: ledger.rename_page(old, new))
 
 
 def rename_page(old_page_name, new_url):
     """Migrate a tracked card from its old canonical name to the new URL's.
 
     Moves the page file (staying in pages/ or archive/, whichever it was in),
-    the card image, the price_history.json entry and any collection items.
+    the card image, the price_history.json entry and any ledger entries.
 
     Returns a dict for jsonify: {success, message, new_page_name, ...}.
     """
@@ -208,7 +200,7 @@ def rename_page(old_page_name, new_url):
         return {"success": False, "message": "Could not write the page file: " + str(e)}
 
     history_moved = _rename_price_history(old, new)
-    collection_items = _rename_collection(old, new)
+    ledger_entries = _rename_ledger(old, new)
 
     print("rename_page | " + old + " -> " + new)
     return {
@@ -219,5 +211,5 @@ def rename_page(old_page_name, new_url):
         "new_page_name": new + ".json",
         "image_moved": image_moved,
         "history_moved": history_moved,
-        "collection_items": collection_items,
+        "ledger_entries": ledger_entries,
     }

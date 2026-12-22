@@ -21,6 +21,15 @@ def _isolated_challenge_log(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolated_ledger(tmp_path, monkeypatch):
+    """Never let a test read or write the user's real ledger in ~."""
+    import app.config as config
+    path = tmp_path / "ledger.json"
+    monkeypatch.setattr(config, "LEDGER_FILE", str(path))
+    return path
+
+
+@pytest.fixture(autouse=True)
 def _no_market_rebuild_on_import(monkeypatch):
     """An import would otherwise rebuild market.json from every page in the
     (possibly real) PAGES_DIR. test_market exercises the hook itself."""

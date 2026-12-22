@@ -116,7 +116,7 @@ html.dark #marketPanel { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; -
 <main class="container" style="padding-top: 100px; padding-bottom: 5rem;">
 	<div class="d-flex justify-content-between align-items-center mb-3">
 		<h1 class="page-header mb-0">Dashboard</h1>
-		<a href="/?collection=true" class="btn btn-success"><span style="margin-right: 4px;">&#9829;</span> My Collection</a>
+		<a href="/ledger" class="btn btn-success">Ledger</a>
 	</div>
 
 	<section class="dash-section">
@@ -162,5 +162,6 @@ window.CW_CFG = {
 <script src="{{ url_for('static', filename='viewer/cw-common.js') }}"></script>
 <script src="{{ url_for('static', filename='viewer/dashboard.js') }}"></script>
 <script src="{{ url_for('static', filename='viewer/market.js') }}"></script>
+<script src="{{ url_for('static', filename='viewer/cw-suggest.js') }}"></script>
 </body>
 </html>
