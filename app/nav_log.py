@@ -15,7 +15,7 @@ import json
 import os
 from datetime import datetime
 
-from app import challenge_log
+from app import challenge_log, request_budget
 
 LOG_FILE = "nav.jsonl"
 MAX_BYTES = 5 * 1024 * 1024        # then rotated to nav.1.jsonl (one old file kept)
@@ -145,6 +145,8 @@ def write(driver, page, stage, steps=None, result=None):
     docs = documents(_drain(driver))
     for d in docs:
         print(summary(d))
+    # Without the performance log (docs empty), count the moves we made.
+    request_budget.record(len(docs) if docs else len(steps or []))
     if not docs and not steps:
         return docs
     entry = {"ts": datetime.now().isoformat(timespec="milliseconds"), "page": page,
