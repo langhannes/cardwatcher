@@ -54,3 +54,18 @@ rebuilding:
 Do **not** add real dependencies only as PyInstaller `hiddenimports` — the
 whitelist in `requirements.txt` is the single source of truth for what gets
 bundled.
+
+## Releases
+
+`dist/` is not committed. [The Windows build workflow](.github/workflows/build-windows.yml)
+runs the tests, builds the exe on a clean Windows machine and checks that it
+starts, for every pull request and every push to `main`; the exe is attached to
+the run as an artifact. To publish a version, push a tag:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+This creates a GitHub release with `CardWatcher.exe` and its SHA-256 checksum,
+and the README's download link then points at it.

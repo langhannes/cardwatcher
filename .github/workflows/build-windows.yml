@@ -1,0 +1,105 @@
+name: Windows build
+
+# Tests the app and builds CardWatcher.exe on a clean GitHub-hosted Windows
+# machine. Pushing a version tag (v1.2.3) also publishes it as a release, which
+# is what the README's download link points at.
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt -r requirements-dev.txt setuptools
+      - run: python -m pytest -q
+
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      # Only the runtime dependencies, so nothing else can be bundled (BUILD.md).
+      - name: Build
+        shell: pwsh
+        run: |
+          python -m venv .venv-build
+          .\.venv-build\Scripts\python.exe -m pip install -r requirements.txt pyinstaller
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\.venv-build\Scripts\pyinstaller.exe cardwatcher.spec --noconfirm --clean
+          exit $LASTEXITCODE
+
+      # Start the exe on an empty data folder: catches modules or templates
+      # that PyInstaller left out, which the unit tests cannot see.
+      - name: Check that the exe starts
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP 'cardwatcher-data'
+          New-Item -ItemType Directory $data | Out-Null
+          @{ data_dir = $data } | ConvertTo-Json |
+            Set-Content (Join-Path $env:USERPROFILE '.cardwatcher_settings.json') -Encoding utf8NoBOM
+          $log = Join-Path $env:RUNNER_TEMP 'app.log'
+          $p = Start-Process dist\CardWatcher.exe '--no-browser' -PassThru `
+            -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+          $ok = $false
+          foreach ($i in 1..60) {
+            if ($p.HasExited) { break }
+            try {
+              foreach ($path in '/', '/ledger', '/settings') {
+                Invoke-WebRequest "http://localhost:5000$path" -TimeoutSec 10 | Out-Null
+              }
+              $ok = $true; break
+            } catch { Start-Sleep 1 }
+          }
+          taskkill /PID $p.Id /T /F 2>$null
+          Get-Content $log, "$log.err"
+          if (-not $ok) { throw 'CardWatcher.exe did not serve its pages' }
+          Get-FileHash dist\CardWatcher.exe -Algorithm SHA256 | Format-List
+          exit 0
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: CardWatcher
+          path: dist/CardWatcher.exe
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: CardWatcher
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum CardWatcher.exe > CardWatcher.exe.sha256
+          gh release create "$GITHUB_REF_NAME" CardWatcher.exe CardWatcher.exe.sha256 --verify-tag --generate-notes

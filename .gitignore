@@ -14,6 +14,8 @@ deprecatedtools.py
 /binder-inserts
 /backups
 /build
+/dist
+__pycache__/
 /.venv-build
 /.venv
 /venv
