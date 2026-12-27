@@ -7,6 +7,7 @@ from app import request_budget as rb
 from app import nav_log
 import app.selenium_downloader as sd
 import app.download_manager as dm_module
+from tests.test_cloudflare_block import _end_worker
 
 
 @pytest.fixture
@@ -102,13 +103,15 @@ def test_refused_page_is_a_block_even_with_unknown_text(monkeypatch):
 
 @pytest.fixture
 def mgr(monkeypatch):
-    m = dm_module.DownloadManager()
+    m = object.__new__(dm_module.DownloadManager)
+    m._initialized = False
+    m.__init__()
     monkeypatch.setattr(dm_module, "create_browser", lambda: object())
     monkeypatch.setattr(dm_module, "is_session_valid", lambda d: True)
     monkeypatch.setattr(dm_module.watcherbase, "import_all_pages", lambda: {})
     monkeypatch.setattr(dm_module, "set_setting", lambda k, v: None)
     yield m
-    m.stop()
+    _end_worker(m)
 
 
 def _wait(pred, timeout=5):
@@ -175,3 +178,62 @@ def test_budget_used_up_ends_the_run(mgr, monkeypatch, tmp_path):
     mgr.start_session(2)
     assert _wait(lambda: "Request limit" in (mgr.get_status()["last_error"] or ""))
     assert got == []
+    assert "per day" in mgr.get_status()["last_error"]
+
+
+def test_longest_wait_is_a_setting(mgr, monkeypatch):
+    monkeypatch.setattr(dm_module, "get_setting",
+                        lambda k, d=None: {"budget_max_wait_min": 90}.get(k, d))
+    assert mgr._max_budget_wait() == 90 * 60
+
+
+# --- back-off after a refusal ----------------------------------------------
+
+def test_refusal_lowers_the_caps_then_restores_them(caps):
+    now = time.time()
+    rb.note_refusal(now)
+    day = 24 * 3600
+    cap = lambda t: {k: c for k, _, c in rb.caps(t)}
+    assert cap(now + 60) == {"budget_per_10min": 3, "budget_per_hour": 15,
+                             "budget_per_6h": 35, "budget_per_day": 50}
+    assert cap(now + 1.5 * day)["budget_per_day"] == 75
+    assert cap(now + 2.1 * day)["budget_per_day"] == 100
+
+
+def test_backoff_can_be_switched_off(caps):
+    caps["limit_backoff_days"] = 0
+    rb.note_refusal()
+    assert rb.backoff() == (1.0, None)
+
+
+def test_backoff_never_locks_a_card_out_or_raises_a_cap(caps):
+    now = time.time()
+    rb.note_refusal(now)
+    caps.update(budget_per_10min=2, budget_per_hour=1, budget_per_6h=0)
+    got = {k: c for k, _, c in rb.caps(now)}
+    assert got["budget_per_10min"] == rb.PER_CARD
+    assert got["budget_per_hour"] == 1
+    assert "budget_per_6h" not in got
+    assert rb.next_allowed(now) == (now, None)
+
+
+def test_refused_page_starts_the_backoff(monkeypatch):
+    test_refused_page_is_a_block_even_with_unknown_text(monkeypatch)
+    assert rb.backoff()[0] == 0.5
+
+
+def test_status_for_the_settings_page(caps):
+    caps.update(rb.PRESETS["standard"])
+    s = rb.status(tracked=258)
+    assert s["cards_per_day"] == 90 and s["days_per_round"] == 2.9
+    assert s["next_allowed_at"] is None and s["refusals_7d"] == 0
+    rb.record(99)
+    assert rb.status()["held_by"] is not None
+
+
+def test_presets_only_set_known_settings_and_standard_is_the_default():
+    from app.config import DEFAULT_SETTINGS
+    for preset in rb.PRESETS.values():
+        assert set(preset) <= set(DEFAULT_SETTINGS)
+        assert 0 < preset["budget_per_10min"] <= 6
+    assert all(DEFAULT_SETTINGS[k] == v for k, v in rb.PRESETS["standard"].items())

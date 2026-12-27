@@ -196,9 +196,34 @@ html.dark .cf-stats { --cf-bar: #6ea8fe; --cf-grid: #333a42; --cf-ink: #e3e6ea; 
 	</div>
 </div>
 
+<!-- Request limits: live use, so the settings below can be tuned -->
+<div class="settings-section">
+	<h3>Request Limits</h3>
+	<div id="limitWindows"></div>
+	<div class="stat-row"><span class="stat-label">Refused by CardMarket, last 7 days</span><span class="stat-value" id="limitRefusals">…</span></div>
+	<div class="stat-row"><span class="stat-label">Speed</span><span class="stat-value" id="limitShare">…</span></div>
+	<div class="stat-row"><span class="stat-label">Next card in a run</span><span class="stat-value" id="limitNext">…</span></div>
+	<div class="stat-row"><span class="stat-label">At these settings</span><span class="stat-value" id="limitEstimate">…</span></div>
+</div>
+
 <!-- Automation -->
 <div class="settings-section">
 	<h3>Automatic Refresh Settings</h3>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Speed Preset</div>
+			<div class="setting-description">Fills in the session and limit fields below; press Save to use them. <b>Standard</b> ran a full day without a refusal. Move to <b>Faster</b> after a week with none, back to <b>Careful</b> if they keep coming. You can still change every field.</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end flex-wrap">
+			<select class="form-select form-select-sm" id="limitPreset" onchange="applyPreset(this.value)" style="width: auto;">
+				<option value="careful">Careful</option>
+				<option value="standard">Standard</option>
+				<option value="faster">Faster</option>
+				<option value="custom">Custom</option>
+			</select>
+		</div>
+	</div>
 
 	<div class="setting-row">
 		<div class="setting-info">
@@ -215,7 +240,7 @@ html.dark .cf-stats { --cf-bar: #6ea8fe; --cf-grid: #333a42; --cf-ink: #e3e6ea; 
 	<div class="setting-row">
 		<div class="setting-info">
 			<div class="setting-label">Refresh Mode</div>
-			<div class="setting-description"><b>Browsing sessions:</b> a few short, dense sessions a day, like a person checking their cards; each covers an equal share of the cards (oldest first), so all are refreshed daily, with nothing in between. <b>Daily full refresh:</b> all cards once a day, minutes apart (see Wait Time Between Downloads), which in practice runs around the clock.</div>
+			<div class="setting-description"><b>Browsing sessions:</b> a few sessions a day, each taking the cards that waited longest, up to the limits below. <b>Daily full refresh:</b> one run a day, minutes apart (see Wait Time Between Downloads), until every card is done or a limit is reached.</div>
 		</div>
 		<div class="setting-control">
 			<select class="form-select form-select-sm" name="refresh_mode">
@@ -272,13 +297,33 @@ html.dark .cf-stats { --cf-bar: #6ea8fe; --cf-grid: #333a42; --cf-ink: #e3e6ea; 
 	<div class="setting-row">
 		<div class="setting-info">
 			<div class="setting-label">Request Limits</div>
-			<div class="setting-description">Page loads allowed (cards, game pages, reloads after a check), per 10 min / hour / 6 h / day. Downloads wait for room; a run that would wait over 30 min ends and the rest go first next time. CardMarket rate-limited at about 30&ndash;90 an hour, 100&ndash;160 per 6 h and 120&ndash;310 a day.</div>
+			<div class="setting-description">Page loads allowed (cards, game pages, reloads after a check), per 10 min / hour / 6 h / day; 0 = no limit. CardMarket refused pages at about 10&ndash;15 in 10 minutes, so keep that one at 6 or less and tune the others. Cards you download one by one count, but never wait.</div>
 		</div>
 		<div class="setting-control d-flex align-items-center gap-2 justify-content-end flex-wrap">
 			<input type="number" class="form-control form-control-sm" name="budget_per_10min" value="{{ settings.budget_per_10min }}" min="0" style="width: 70px;"><span>/10m</span>
 			<input type="number" class="form-control form-control-sm" name="budget_per_hour" value="{{ settings.budget_per_hour }}" min="0" style="width: 70px;"><span>/h</span>
 			<input type="number" class="form-control form-control-sm" name="budget_per_6h" value="{{ settings.budget_per_6h }}" min="0" style="width: 70px;"><span>/6h</span>
 			<input type="number" class="form-control form-control-sm" name="budget_per_day" value="{{ settings.budget_per_day }}" min="0" style="width: 70px;"><span>/day</span>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Longest Wait for Room</div>
+			<div class="setting-description">When a limit is full, a run waits for room. If that would take longer than this, it ends, and the cards left over go first next time.</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end flex-wrap">
+			<input type="number" class="form-control form-control-sm" name="budget_max_wait_min" value="{{ settings.budget_max_wait_min }}" min="0" max="1440" style="width: 70px;"><span>min</span>
+		</div>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<div class="setting-label">Slow Down After a Refusal</div>
+			<div class="setting-description">When CardMarket refuses a page, all limits drop to half, then to three quarters, and are back in full after this many days (0 = off).</div>
+		</div>
+		<div class="setting-control d-flex align-items-center gap-2 justify-content-end flex-wrap">
+			<input type="number" class="form-control form-control-sm" name="limit_backoff_days" value="{{ settings.limit_backoff_days }}" min="0" max="30" style="width: 70px;"><span>days</span>
 		</div>
 	</div>
 
@@ -689,6 +734,49 @@ function addByUrl() {
 		});
 }
 
+const LIMIT_PRESETS = {{ limit_presets|tojson }};
+const LIMIT_NAMES = { budget_per_10min: '10 minutes', budget_per_hour: 'Hour', budget_per_6h: '6 hours', budget_per_day: '24 hours' };
+
+function presetField(key) { return document.querySelector('[name="' + key + '"]'); }
+
+function applyPreset(name) {
+	const preset = LIMIT_PRESETS[name];
+	if (!preset) return;
+	Object.keys(preset).forEach(key => { presetField(key).value = preset[key]; });
+}
+
+// Show the preset the fields match, or "Custom".
+function showPreset() {
+	const same = name => Object.keys(LIMIT_PRESETS[name]).every(
+		key => presetField(key).value.replace(/\s/g, '') === String(LIMIT_PRESETS[name][key]).replace(/\s/g, ''));
+	document.getElementById('limitPreset').value = Object.keys(LIMIT_PRESETS).find(same) || 'custom';
+}
+document.addEventListener('input', e => {
+	if (e.target.name && e.target.name in LIMIT_PRESETS.standard) showPreset();
+});
+
+function updateLimits() {
+	const when = ts => new Date(ts * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+	const set = (id, text) => { document.getElementById(id).textContent = text; };
+	fetch('/api/limits/status')
+		.then(r => r.json())
+		.then(s => {
+			document.getElementById('limitWindows').innerHTML = s.windows.map(w => {
+				const full = w.used >= w.cap;
+				return '<div class="stat-row"><span class="stat-label" style="min-width: 90px;">' + (LIMIT_NAMES[w.key] || w.key) + '</span>' +
+					'<div class="progress-track"><div class="progress-fill" style="width: ' + Math.min(100, w.used / w.cap * 100) +
+					'%;' + (full ? ' background: #dc3545;' : '') + '"></div></div>' +
+					'<span class="stat-value">' + w.used + ' / ' + w.cap + '</span></div>';
+			}).join('') || '<div class="muted">No limits set</div>';
+			set('limitRefusals', s.refusals_7d + (s.last_refusal ? ' (last: ' + new Date(s.last_refusal * 1000).toLocaleString() + ')' : ''));
+			set('limitShare', s.share < 1 ? Math.round(s.share * 100) + '% after a refusal, full again ' + when(s.full_again_at) : 'Full');
+			set('limitNext', s.next_allowed_at ? 'from ' + when(s.next_allowed_at) + ' (' + (LIMIT_NAMES[s.held_by] || s.held_by).toLowerCase() + ' limit)' : 'has room now');
+			set('limitEstimate', s.cards_per_day ? 'about ' + s.cards_per_day + ' cards a day' +
+				(s.days_per_round ? (s.days_per_round > 1 ? ', each card every ' + s.days_per_round + ' days' : ', each card daily') : '') : 'no daily limit');
+		})
+		.catch(err => console.error('Limits error:', err));
+}
+
 function saveImportSettings() {
 	const btn = document.getElementById('saveSettingsBtn');
 	const status = document.getElementById('settingsStatus');
@@ -715,6 +803,8 @@ function saveImportSettings() {
 		budget_per_hour: intIn('budget_per_hour', 30, 0, 1000),
 		budget_per_6h: intIn('budget_per_6h', 70, 0, 5000),
 		budget_per_day: intIn('budget_per_day', 100, 0, 10000),
+		budget_max_wait_min: intIn('budget_max_wait_min', 60, 0, 1440),
+		limit_backoff_days: intIn('limit_backoff_days', 2, 0, 30),
 		max_consecutive_failures: intIn('max_consecutive_failures', 3, 0, 100),
 		rate_limit_auto_wait: form.querySelector('[name="rate_limit_auto_wait"]').checked,
 		rate_limit_margin_min: intIn('rate_limit_margin_min', 5, 0, 120),
@@ -765,6 +855,7 @@ function saveImportSettings() {
 				status.style.color = '#28a745';
 				status.textContent = 'Saved';
 				updateSchedule();
+				updateLimits();
 				loadCfStats();  // pool readiness depends on the settings
 				setTimeout(() => { status.textContent = ''; }, 3000);
 			} else {
@@ -860,6 +951,9 @@ document.addEventListener('DOMContentLoaded', function() {
 	updateSchedule();
 	updateSyncStatus();
 	setInterval(updateSchedule, 30000);
+	showPreset();
+	updateLimits();
+	setInterval(updateLimits, 30000);
 });
 
 // ---- Cloudflare statistics -------------------------------------------------

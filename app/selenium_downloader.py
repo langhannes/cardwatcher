@@ -24,7 +24,7 @@ import random
 import os
 from tqdm import tqdm
 from app.watcherbase import watcherbase
-from app import nav_log
+from app import nav_log, request_budget
 from app.config import PAGES_DIR, DOWNLOADS_DIR, IMAGES_DIR, get_setting
 
 
@@ -681,6 +681,8 @@ def download_page_with_selenium(driver, page_name, counter, on_status=None):
                              result=block or "loaded")
         _note_retry_after(docs)
         status = refused_status(docs)
+        if status is not None:
+            request_budget.note_refusal()
         if block is None and status is not None:
             print(f"[BLOCKED] CardMarket refused the page (HTTP {status}) - pausing")
             block = BLOCK_DENIED
@@ -712,6 +714,7 @@ def scrape_loaded_page(driver, page_name, counter):
     the product image. Returns "success", "failed" or "invalid_session"."""
     status = refused_status(nav_log.write(driver, page_name, "after_clear"))
     if status is not None:
+        request_budget.note_refusal()
         print(f"[ERROR] CardMarket refused the page after the check (HTTP {status})")
         return "failed"
     try:

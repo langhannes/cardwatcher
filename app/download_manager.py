@@ -581,9 +581,17 @@ class DownloadManager:
     def _has_single_waiting(self):
         return any(p[2] == "single" for p in self._snapshot())
 
-    # Waiting longer than this for room in the request budget ends the run;
-    # the cards left over are the oldest next time.
-    MAX_BUDGET_WAIT = 30 * 60
+    WINDOW_NAMES = {"budget_per_10min": "10 minutes", "budget_per_hour": "hour",
+                    "budget_per_6h": "6 hours", "budget_per_day": "day"}
+
+    @staticmethod
+    def _max_budget_wait():
+        """Waiting longer than this (seconds) for room in the request budget
+        ends the run; the cards left over are the oldest next time."""
+        try:
+            return max(0.0, min(1440.0, float(get_setting('budget_max_wait_min', 60)))) * 60
+        except (TypeError, ValueError):
+            return 60 * 60.0
 
     def _budget_time(self):
         """(earliest start the request budget allows, window name or None)."""
@@ -597,9 +605,10 @@ class DownloadManager:
         """Honour the inter-bulk pause and the request budget. Returns False
         if a single arrived (caller should requeue the bulk job and let the
         single run first), or "end" when the budget is used up for longer
-        than MAX_BUDGET_WAIT (the caller drops the rest of the run)."""
+        than budget_max_wait_min (the caller drops the rest of the run)."""
         at, why = self._budget_time()
-        if why and at - time.time() > self.MAX_BUDGET_WAIT:
+        if why and at - time.time() > self._max_budget_wait():
+            self._budget_end = (at, why)
             return "end"
         if time.time() >= max(self._next_bulk_time, at):
             return True
@@ -620,7 +629,7 @@ class DownloadManager:
             self._current_page = ("Waiting before next download..." if not why or
                                   at <= self._next_bulk_time else
                                   "Waiting for the request limit ("
-                                  + why.replace("budget_per_", "per ") + ")...")
+                                  + "per " + self.WINDOW_NAMES.get(why, why) + ")...")
             self._wait_remaining = int(remaining)
             time.sleep(1)
 
@@ -692,8 +701,11 @@ class DownloadManager:
                 if kind == "bulk":
                     go = self._wait_before_bulk()
                     if go == "end":
-                        self._end_run("Request limit for today reached - the remaining "
-                                      "cards come first in the next run")
+                        at, why = self._budget_end
+                        self._end_run(
+                            f"Request limit per {self.WINDOW_NAMES.get(why, why)} reached, "
+                            f"room again {time.strftime('%d.%m. %H:%M', time.localtime(at))} - "
+                            "the remaining cards come first in the next run")
                         self._maybe_stamp_finished()
                         continue
                     if not go:
