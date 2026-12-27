@@ -8,7 +8,7 @@ A Windows app for tracking CardMarket trading-card listings over time — price 
 
 ## Download
 
-**[⬇ Download CardWatcher.exe](https://github.com/langhannes/cardwatcher/raw/main/dist/CardWatcher.exe)** (Windows, ~30 MB) — no installation needed. After downloading, follow the one-time data setup in [Quick Start](#quick-start-windows) below.
+**[⬇ Download CardWatcher.exe](https://github.com/langhannes/cardwatcher/releases/latest/download/CardWatcher.exe)** (Windows, ~30 MB) — no installation needed. After downloading, follow the one-time data setup in [Quick Start](#quick-start-windows) below.
 
 ## Features
 
@@ -34,7 +34,7 @@ A Windows app for tracking CardMarket trading-card listings over time — price 
 
 ### Option 1: Pre-built executable
 
-1. [Download `CardWatcher.exe`](https://github.com/langhannes/cardwatcher/raw/main/dist/CardWatcher.exe) (or grab it from the `dist/` folder).
+1. [Download `CardWatcher.exe`](https://github.com/langhannes/cardwatcher/releases/latest/download/CardWatcher.exe) (or pick a version from the [releases page](https://github.com/langhannes/cardwatcher/releases)).
 2. Clone the data repository:
    ```bash
    git clone https://github.com/langhannes/cardwatcher-data.git
@@ -177,7 +177,7 @@ py -3.12 -m venv .venv-build
 .\.venv-build\Scripts\pyinstaller.exe cardwatcher.spec
 ```
 
-The ~30 MB executable lands in `dist/`.
+The ~30 MB executable lands in `dist/`, which is not committed. The published one is built by GitHub Actions; see [BUILD.md](BUILD.md#releases).
 
 ## Supported Games
 
