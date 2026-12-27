@@ -15,3 +15,6 @@ selenium==4.40.0
 
 # Progress bars and UI
 tqdm==4.67.1
+
+# Ledger Excel export
+openpyxl==3.1.5

@@ -156,22 +156,22 @@ def test_rename_moves_price_history_entry(data_dirs):
     assert "Other" in history
 
 
-def test_rename_updates_collection_items(data_dirs, tmp_path, monkeypatch):
-    import app.collection as col
+def test_rename_updates_ledger_entries(data_dirs, tmp_path, monkeypatch):
+    import app.config as config
+    from app.ledger import Ledger
 
-    collection_file = tmp_path / "collection.json"
-    monkeypatch.setattr(col, "COLLECTION_FILE", str(collection_file))
-    collection_file.write_text(json.dumps({"items": [
-        {"canonical_name": MIHAWK_OLD, "condition": "NM", "quantity": 2},
-        {"canonical_name": "Some_Other_Card", "condition": "NM", "quantity": 1},
-    ]}), encoding="utf-8")
+    ledger_file = tmp_path / "ledger.json"
+    monkeypatch.setattr(config, "LEDGER_FILE", str(ledger_file))
+    ledger = Ledger()
+    ledger.add({"kind": "purchase", "quantity": 2, "amount": 10, "canonical_name": MIHAWK_OLD})
+    ledger.add({"kind": "purchase", "quantity": 1, "amount": 5, "canonical_name": "Some_Other_Card"})
+    ledger.save()
     write_page(data_dirs["pages"], MIHAWK_OLD)
 
     result = rename_page(MIHAWK_OLD, MIHAWK_URL)
 
-    assert result["collection_items"] == 1
-    items = json.loads(collection_file.read_text(encoding="utf-8"))["items"]
-    names = sorted(i["canonical_name"] for i in items)
+    assert result["ledger_entries"] == 1
+    names = sorted(e["canonical_name"] for e in Ledger().load().entries)
     assert names == sorted([MIHAWK_NEW, "Some_Other_Card"])
 
 

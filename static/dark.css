@@ -76,6 +76,18 @@ html.dark .nav-tabs .nav-link.active {
 	border-color: var(--cw-border) var(--cw-border) var(--cw-surface) !important;
 }
 
+/* The theme's "secondary" is CardMarket gold (#dfc463): as an outline button
+   that is pale gold text on white, which reads as an empty box until hovered.
+   Every page loads this file, so a neutral grey outline here fixes it for any
+   btn-outline-secondary, now and later. Dark mode has its own rule below. */
+html:not(.dark) .btn-outline-secondary {
+	color: #495057 !important;
+	border-color: #adb5bd !important;
+	background: transparent;
+}
+html:not(.dark) .btn-outline-secondary:hover,
+html:not(.dark) .btn-outline-secondary:focus-visible { background: #e9ecef !important; color: #212529 !important; }
+
 /* Buttons / links: lighten CardMarket's dark "primary" blue for a dark bg */
 html.dark .btn-outline-primary,
 html.dark .btn-outline-secondary {
