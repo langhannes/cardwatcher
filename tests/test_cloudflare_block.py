@@ -29,8 +29,26 @@ def mgr(monkeypatch):
     monkeypatch.setattr(dm_module.watcherbase, "import_all_pages",
                         lambda: {"imported": 1, "skipped": 0, "failed": [], "rows_skipped": 0})
     yield manager
-    manager.stop()
+    _end_worker(manager)
     manager._go_idle()
+
+
+def _end_worker(manager, timeout=5):
+    """Wait for the worker thread to exit while the patches are still in place.
+    Left running, it would alert through the next test's _push_notify, or
+    through the real one."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        thread = manager._worker_thread
+        if thread is None:
+            return
+        manager._stop_requested = True
+        manager._drain_queue()
+        # Not a valid job: unpacking it raises, which ends the worker's loop
+        # without sitting out its 30 s idle wait.
+        manager._queue.put((-1,))
+        thread.join(0.2)
+    raise AssertionError("download worker did not stop")
 
 
 time_sleep = time.sleep
