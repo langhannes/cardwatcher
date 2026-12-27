@@ -98,6 +98,12 @@ html.dark .lg-root { --mk-s1: #3987e5; --mk-s2: #d95926; --mk-s3: #199e70; --mk-
 .lg-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 .lg-wrap { overflow-x: auto; border: 1px solid var(--mk-grid); border-radius: 10px; }
 .lg-entries th { position: sticky; top: 0; }
+/* Fixed minimum widths: otherwise a filter that hides the rows with long names
+   lets the table shrink until it fits the screen, wrapping descriptions to a
+   word per line instead of scrolling sideways. */
+.lg-entries { min-width: 1340px; }
+.lg-entries th:nth-child(3) { min-width: 280px; }
+.lg-entries td.lg-empty { text-align: left; }
 .lg-entries td.l { max-width: 360px; }
 .lg-entries .lg-desc { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .lg-entries .lg-ell { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
