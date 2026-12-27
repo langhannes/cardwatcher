@@ -4,7 +4,17 @@ All tests here are pure-logic: no browser, no Flask, no live data directory.
 """
 import os
 
+import tempfile
+
 import pytest
+
+import app.config as _config
+
+# A thread that outlives its test runs without the fixtures below: it must
+# still not reach the real settings (ntfy alerts) or the real logs.
+_SANDBOX = tempfile.mkdtemp(prefix="cardwatcher-tests-")
+_config.SETTINGS_FILE = os.path.join(_SANDBOX, "settings.json")
+_config.CF_LOG_DIR = os.path.join(_SANDBOX, "logs")
 
 from app.listing import Listing, Seller
 

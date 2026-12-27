@@ -305,6 +305,14 @@ def download_status():
     return jsonify(status)
 
 
+@app.route('/api/limits/status', methods=['GET'])
+def limits_status():
+    """Request limits: used and allowed per window, back-off, estimate."""
+    from app import request_budget
+    tracked = sum(1 for f in os.listdir(PAGES_DIR) if f.endswith('.json'))
+    return jsonify(request_budget.status(tracked))
+
+
 @app.route('/api/import/run', methods=['POST'])
 def import_downloads():
     """Manually import any HTML saved into downloads/ (ad-hoc manual saves).
@@ -333,7 +341,9 @@ def _failed_imports():
 def import_management():
     """Import-management page: queue status, schedule, refresh/import controls."""
     from app.config import load_settings
+    from app.request_budget import PRESETS
     return render_template('import.htm',
+                           limit_presets=PRESETS,
                            schedule=schedule_status(),
                            failed_imports=_failed_imports(),
                            settings=load_settings())

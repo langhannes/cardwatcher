@@ -144,6 +144,13 @@ CardMarket uses Cloudflare protection, so pages are fetched via built-in browser
 
 Download/import behaviour (wait times, page-load timeout, "Show More" limit, headless/minimized browser) is configured under **Download & Import Settings** on the same page; the full settings list still lives under **Settings**.
 
+**Request limits:** CardMarket answers "Access denied" when pages load too fast, in practice at 10–15 within 10 minutes. CardWatcher therefore counts every page load and keeps to limits per 10 minutes, hour, 6 hours and day. **Request Limits** on the same page shows how much of each is used, any refusals, and how often each card gets updated.
+
+- **Speed Preset** fills in a tested combination: *Careful* (about 54 cards a day), *Standard* (about 90, the default) or *Faster* (about 127). Every field can still be changed by hand.
+- **To tune it**, stay on *Standard* for a week. With no refusals, try *Faster*; if they keep coming, go back to *Careful*. Keep the 10-minute limit at 6 or less.
+- **After a refusal** the limits halve by themselves, rise to three quarters and are back in full after two days. The app never goes faster than your settings.
+- A single card you download by hand counts towards the limits but doesn't wait for them.
+
 **Daily auto-refresh:** enable **Daily Auto-Refresh** (on the Import & Sync page or in **Settings**) to run a full refresh once a day automatically (it also catches up on launch if the last run was over a day ago). While enabled, opening a page no longer triggers an import — the queue worker owns it.
 
 ### Adding a new card
